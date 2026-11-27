@@ -19,6 +19,9 @@ step hadolint Dockerfile
 # The image is scanned where it is built (devbox run e2e); the list of findings accepted there
 # has a form and dates, and those can be checked here.
 step sh scripts/image-scan.sh --check
+# The verdict of the scheduled DEMO check and the gate that reads it before anything is
+# published, against made-up verdicts: no network.
+step sh scripts/drift-test.sh
 step actionlint .github/workflows/*.yml
 # What actionlint does not look for: actions that are not pinned by commit, tokens with more
 # rights than a job needs, text of an event pasted into a script. Offline: it reads the files only.

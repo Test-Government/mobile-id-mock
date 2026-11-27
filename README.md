@@ -384,6 +384,16 @@ from a certificate), and if one of them holds any of it, it writes no file at al
 makes the same reduction and the same comparison as the build, with DEMO in the mock's place and the
 whole certificate profile, the issuer included.
 
+A workflow runs the check once a week (`.github/workflows/demo-drift.yml`,
+`scripts/demo-drift.sh`): the core cases, once, without a retry. It keeps the outcome as a
+verdict, `match`, `drift` or `no-verdict`, with the time, the commit, the git tree of the
+fixtures and DEMO's version line. A `drift` opens the issue labelled `sk-drift` with the report,
+or adds to the open one (`scripts/drift-issue.sh`). The run itself stays green for every
+verdict: a DEMO that changed, or did not answer, is not a defect of `main`.
+`scripts/drift-gate.sh` is what reads the verdicts before anything is published: it passes only
+when the newest verdict is a `match`, at most 8 days old, for the fixtures of the commit at
+hand, and no `sk-drift` issue is open. A run without a verdict is passed over.
+
 The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment says.
 
 It sends one request at a time, half a second apart, and refuses to send more than the worst case of
@@ -419,9 +429,12 @@ task's exit code cannot tell them apart: a run without a verdict ends like one t
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image or chart, no scheduled `demoSync`.** `devbox run ci` lints the
-  `Dockerfile` and renders the chart; it builds no image and has no cluster. A drift of DEMO is
-  reported by one failing run: nothing tells a drift from one odd answer of a shared service.
+- **No published image or chart.** `devbox run ci` lints the `Dockerfile` and renders the chart;
+  it builds no image and has no cluster.
+- **The scheduled DEMO check has not run.** The workflow and its scripts are written and tested
+  against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
+  whether DEMO answers one. One differing run counts as drift: nothing but the person who reads
+  the issue tells a change of DEMO from one odd answer of a shared service.
 - **Never run on a cluster.** `scripts/e2e.sh` builds the image and installs the chart on a kind
   cluster, and it has not run yet, so nothing has shown that the image starts under the chart's
   security settings. Its `OK` flows are switched off until the test PKI issues Mobile-ID
