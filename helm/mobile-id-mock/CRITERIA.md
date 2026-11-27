@@ -1,0 +1,154 @@
+# What this chart is held to
+
+The organisation's chart criteria, as they apply to this chart, each with its state:
+
+- **met**: the named test or gate proves it. Tests are cases of the helm-unittest suites in
+  [`tests/`](tests) (`suite: "case"`); gates are steps of `scripts/chart.sh`, which
+  `devbox run ci` runs (`gate: "step"`).
+- **n.a.**: does not apply to this chart, with the reason.
+- **not met**: with the reason and what would meet it. A criterion whose only proof is
+  `scripts/e2e.sh` is not met: that script installs the chart on a cluster and **has not run
+  anywhere**.
+
+A change to the chart keeps this file true in the same commit.
+
+## A. Place, identity, version
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| A1 | The chart is in the application's repository as `helm/<name>`, `apiVersion: v2`, an application chart | met | gate: "ct lint" (reads `Chart.yaml` from `helm/`) |
+| A2 | `Chart.yaml` says what the chart is and how far it is supported, and has a lowest Kubernetes version, keywords, `home` and `sources` | met | gate: "Chart.yaml says what the chart is, how far it is supported and where it comes from" (the description with its support statement, `kubeVersion`, an entry under `keywords` and under `sources`, `home`); "helm lint --strict" and "kubeconform" at the lowest version named |
+| A3 | Chart `version` and `appVersion` are the application's version; the chart has no releases of its own | met | gate: "version and appVersion are the mock's version" |
+| A4 | A gate fails when they differ; the version-increment check of chart-testing is off for that reason | met | the same gate; `ci/ct.yaml` |
+| A5 | A build that is not a release gets one identifier, used as image tag and chart version, made at build time and never committed | not met | Nothing builds or publishes. A publishing workflow that packages with such an identifier meets it; the chart takes any tag (deployment: "takes a tag as it is written") |
+| A6 | The values keys are a contract: a renamed or removed key is named in the release notes | met | A rule, not a check: README, "Versions" |
+| A7 | A gate renders the values of the previous release against the chart and fails on a key that is gone | not met | No release exists. Keeping the released `ci/*-values.yaml` and rendering them meets it |
+| A8 | `values.yaml` has fixed sections, so a later value has a place without a rename | met | `values.yaml`; each section is closed by the schema (the cases "refuses an unknown key under …") |
+| A9 | The chart is under the repository's licence and its README says so | met | README, first lines. The repository puts no licence header into files |
+
+## B. Neutral, installable anywhere
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| B1 | The defaults and an image install on a plain cluster; every optional object is off; no object of a custom resource type is rendered | not met | No install has happened: `scripts/e2e.sh` installs the chart and has not run (J8). What is shown without a cluster: every optional object is off and no object of a custom resource type is rendered (gate: "the chart renders a Deployment, a Service, a ServiceAccount, the helm test Pod and no other kind"; the `helm test` pod exists only while `helm test` runs). One exception by decision: `pki.baseUrl` is required and has no default (D3) |
+| B2 | No fact of an environment: every name is a value with a neutral default, and examples use placeholders | met | By reading, no gate: `ci/` and `tests/` name `example.invalid` only |
+| B3 | No overlay of an environment in the chart's directory, and a gate that fails when one appears; the local cluster's overlay is outside | met | gate: "ci/ holds the gate's overlays and nothing else"; `e2e/values.yaml` |
+| B4 | A real deployment is reproduced by values alone, without patching a template | not met | Nobody deploys the chart. The first consumer that replaces its own manifests by this chart shows it |
+| B5 | The chart's defaults are the application's own; the files in `ci/` are for the gates and say so | met | gate: "the chart's environment is the mock's" (against the README's configuration table); the first line of each file |
+| B6 | `nameOverride` and `fullnameOverride` | met | deployment: "takes fullnameOverride as the whole name", "takes nameOverride into the name and the selector"; service: "is named by fullnameOverride, …" |
+| B7 | Pass-throughs for what the chart does not model: environment, volumes and mounts, pod labels and annotations, node selector, tolerations, affinity, topology spread | met | deployment: "appends extraEnv as it is written, …", "passes placement, labels, annotations and extra volumes through". Extra containers are left out: each would have to meet the security profile |
+
+## C. Image
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| C1 | Repository, tag (empty: from `appVersion`), digest, pull policy, pull secrets; never a fallback to a floating tag | met | deployment: "runs the image tagged v + appVersion …", "appends a digest to the tag", "takes a mirror's repository, …", "never renders the tag latest, …", "refuses the tag latest", "refuses a digest that is not sha256 …" |
+| C2 | Every other image the chart runs is set the same way and none is written into a template | met | helm test pod: "takes an image of its own by repository, tag and digest", "refuses an image of its own without a tag or a digest", "refuses the tag latest for an image of its own", "follows the mock's image behind a mirror, …" |
+| C3 | An image reference that cannot work is called out | met | By a warning, not a refusal: install notes: "warns that a version between releases has no published image" |
+| C4 | The image runs as a numeric user that is not root, with a read-only root file system and a writable `/tmp` | not met | The chart asks for exactly that (E1, E2) and its default user is the image's (gate: "the default user is the image's"). That the image starts this way is checked by `scripts/e2e.sh`, which has not run |
+| C5 | The image is scanned for known vulnerabilities per build and per release | not met | No workflow builds the image. A scan of the built image in `scripts/e2e.sh` or in the publishing workflow meets it |
+
+## D. Configuration
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| D1 | All configuration comes through values; the application's own settings are passed under their own names, as a map that merges key by key | met | deployment: "sets the port, the PKI and the mock's settings with the mock's defaults", "passes config through under the mock's own variable names", "leaves a setting to the mock when its key is removed" |
+| D2 | The schema knows the application's settings, and a gate fails when chart and application disagree | met | deployment: "refuses a config key that is not a variable of the mock", "refuses a config value of the wrong type"; gate: "the chart's environment is the mock's" (against `MockConfig.java`) |
+| D3 | What the chart owns cannot be dropped or doubled by the user's configuration | met | deployment: "refuses an extraEnv entry that names a variable the chart owns", "… that names the port", "… that names a config variable, also a removed one", "refuses to render without pki.baseUrl and says what it is" |
+| D4 | No secret in values or environment; the chart renders no Secret | met | The chart renders no Secret in any variant (gate: "the chart renders a Deployment, a Service, a ServiceAccount, the helm test Pod and no other kind"), and pull secrets are named, never carried. That no value is a secret is by reading, no gate: the mock has no secret setting and no section of the schema has a key for one (I1). `extraEnv` is passed through as written: a secret would go there as a `valueFrom.secretKeyRef` (README, "Configuration") |
+| D5 | A change of configuration replaces the pod, and the README says what does and how to go back | met | The configuration is the pod template's environment, so there is no ConfigMap to take a checksum of: deployment: "sets the port, the PKI and the mock's settings …"; README, "Configuration" |
+| D6 | The chart sets no time zone | met | deployment: "sets the port, the PKI and the mock's settings …" holds the whole environment |
+
+## E. Pod security
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| E1 | The pod meets the Pod Security "restricted" profile: not root, the runtime's seccomp profile, no privilege escalation, no capability, a read-only root file system | met | deployment: "meets the Pod Security restricted profile with the image's own user", "has no switch that weakens the profile", "refuses to run as root" |
+| E2 | Writable paths are named: `/tmp` is an `emptyDir` whose size limit is a value | met | deployment: "has /tmp as its only volume, an emptyDir with a size limit", "takes another size limit for /tmp" |
+| E3 | The chart's own ServiceAccount, without a role; no token is mounted | met | serviceaccount: "is the chart's own account, without a mounted token"; deployment: "mounts no ServiceAccount token and takes no Service as environment" |
+| E4 | The namespace's Services are not injected as environment variables | met | the same deployment case |
+| E5 | One process per container; no host path, host namespace or privilege | met | deployment: "meets the Pod Security restricted profile …" (one container, no host namespace), "has /tmp as its only volume, …" |
+| E6 | The `helm test` pod meets the same profile, written out in its template | met | helm test pod: "meets the Pod Security restricted profile, spelled out" |
+| E7 | The chart installs without a refusal or a warning into a namespace that enforces the profile | not met | Written in `scripts/e2e.sh` (`e2e/namespaces.yaml` enforces it), not run |
+
+## F. Probes, stopping, resources, scaling
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| F1 | Start-up, readiness and liveness probes, each with a switch, with the path and the timings as values and a stated start-up budget; ready means able to answer, whatever a peer does | met | deployment: "probes the health path on the container port, three ways", "switches each probe off by itself", "switches the readiness probe off", "takes a path and timings for the probes". The budget is in `values.yaml`, unmeasured. `/health` does not ask the PKI (the mock's `HealthCheckSpec`) |
+| F2 | The probes use the port that serves traffic; a metrics port is separate and not exposed | n.a. | The mock has one port and no metrics |
+| F3 | A graceful stop: a pause before the stop, a time for open requests, and a termination grace period longer than both, refused otherwise | not met | The mock ends when it is told to and cuts open status polls, and with one pod there is none to hand over to. A mock that finishes its open polls, and then a grace period that covers the longest poll with a guard, meets it |
+| F4 | Default resources with a memory limit and no CPU limit; the JVM sized by the limit, ending on an out-of-memory error; the behaviour documented | not met | The JVM follows the limit (the image) and README, "Memory", says so. There are no defaults, because nothing was measured, and the image does not tell the JVM to exit. A load test gives the figures; the flag belongs in the image. Meanwhile install notes: "warns when there is no memory limit" |
+| F5 | A PodDisruptionBudget when there is more than one pod; spread over nodes | n.a. | One pod (F7) |
+| F6 | Autoscaling as an option, its signal taken from a load test | n.a. | One pod |
+| F7 | The number of pods the application can run as is enforced | met | deployment: "runs one pod and replaces it by stopping it first", "refuses a second replica", "can be stopped with zero replicas" |
+| F8 | A changed runtime default comes with its measured cost | n.a. | The chart sets no runtime default |
+
+## G. Network
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| G1 | Service type from a closed set, the port, and a fixed node port that is used only by a NodePort Service | met | service: all cases, among them "sets a node port only for a NodePort Service", "refuses a Service type outside the three" |
+| G2 | Ingress or a Gateway API route as an option | n.a. | The mock is called inside the cluster or through a node port |
+| G3 | A NetworkPolicy as an option, off by default: who may call, and out only to DNS and what the application needs | not met | Left out. An optional policy that lets the named callers in and DNS and the PKI's management port out meets it |
+| G4 | TLS, authentication and rate limiting belong to what stands in front, and the README says so | met | README, "Security" |
+
+## H. Monitoring
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| H1 | Scrape configuration, alert rules with runbooks and tests, a dashboard: optional, off by default, checked against what the application publishes | n.a. | The mock has no metrics endpoint. One in the mock comes first |
+
+## I. Schema and refusals
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| I1 | A values schema; the root and every object the chart owns refuse unknown keys; closed sets are enumerations; digests, quantities, paths and addresses have patterns | met | deployment: "refuses an unknown key at the root", "… under image", "… under pki", "refuses a config key …", "refuses a pull policy …", "refuses a size limit that is not a quantity", "refuses a probe path that is not absolute", "refuses a pki.baseUrl that is not an http address"; service, serviceaccount, helm test pod: "refuses an unknown key under …" |
+| I2 | The schema lets the chart be a subchart | met | deployment: "accepts the keys a parent chart adds to a subchart" |
+| I3 | A rule the schema cannot state is a refusal in a template, whose message names the value and what to do | met | The `fail` calls in `templates/_helpers.tpl` |
+| I4 | Every refusal has a unit test that expects it | met | gate: "every refusal written in a template has a unit test"; the schema's refusals are the cases named "refuses …" |
+| I5 | The README says when to use `--set-string` | met | README, "Configuration"; deployment: "refuses a relying party name that was read as a number" |
+
+## J. Tests and gates
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| J1 | `helm lint --strict` for every variant of the values, with a fixed Kubernetes version | met | gate: "helm lint --strict, …", four variants, two versions |
+| J2 | The rendered objects of the same variants are validated strictly against the Kubernetes API of a fixed version; a missing variant is an error | met | gate: "helm template \| kubeconform -strict, …"; gate: "ci/ holds the gate's overlays and nothing else" |
+| J3 | `ci/` holds the defaults, everything on, everything off, and the chart-testing configuration | met | `ci/`; gate: "ct lint". `default-values.yaml` is not empty: it carries the one value without a default |
+| J4 | A unit-test suite per template and one for the install notes, with a fixed version so that it tests the templates | met | gate: "helm unittest"; `tests/*_test.yaml` |
+| J5 | The install notes print the image, warnings, how to reach the service for the Service type, and the test command, and are tested | met | install notes: all cases |
+| J6 | A `helm test` pod that calls the application through the Service, with a switch | met | helm test pod: "is a hook pod that asks the Service for the health and the version, …", "has labels of its own, so that neither the Service nor a query for the mock's pods selects it", "is not rendered when switched off". That it passes on a cluster is J8 |
+| J7 | The package leaves the gate's and the tests' files out | met | gate: "the package holds the chart and not its tests" |
+| J8 | Installed on a local cluster in a namespace that enforces the security profile: ready within the start-up budget, `helm test` passes, real requests are answered | not met | Written: `scripts/e2e.sh` (`devbox run e2e`). Not run: it needs Docker |
+| J9 | Upgrade and rollback are rehearsed on a local cluster | not met | Written in `scripts/e2e.sh`, not run. It is this chart twice until a release exists to upgrade from |
+| J10 | No request is lost while the application is rolled out | not met | Cannot be met while sessions are in the pod's memory: a rollout ends every open session and leaves a gap. README, "One pod". Sessions kept outside the pod, in the mock, would open the way |
+| J11 | The application's behaviour without its peer is tested on a cluster | not met | Written in `scripts/e2e.sh` (the test PKI stopped: 500 with the error body, `/health` still 200, the pod neither restarted nor unready), not run |
+| J12 | The README is generated from the values' comments and a gate fails when it is stale | met | gate: "README.md is what helm-docs writes" |
+| J13 | One command runs every gate, the same on a laptop and in CI, and CI calls only that | met | By reading, no workflow has run (J14): `.github/workflows/ci.yml` and `e2e.yml` call the organisation's shared job and nothing else, and that job runs `devbox run ci` or, told so, `devbox run e2e`. `devbox run ci` is every gate that needs no cluster, `devbox run e2e` the rest. Not the same everywhere: `devbox run e2e` takes Docker from the machine it runs on |
+| J14 | The gates run on every pull request | not met | Written: `.github/workflows/ci.yml` and `e2e.yml` run on every pull request, without a path filter. Neither has reported: the first pull request of this repository meets it. Whether the checks are required to merge is the organisation's ruleset |
+| J15 | The tools have fixed versions | met | `devbox.lock` for every tool devbox installs; the Kubernetes versions in `scripts/chart.sh`; the PKI image by digest in `e2e/test-pki.yaml`. One exception: Docker, which `devbox run e2e` needs, is the machine's own in whatever version it has |
+| J16 | The templates were reviewed for defects, conventions and security before they are handed over | not met | The review of the pull request that brings the chart |
+
+## K. Documentation
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| K1 | Every value has a comment that says what it does and why its default is what it is | met | gate: "README.md is what helm-docs writes" fails on a value without a description |
+| K2 | The README goes from what the chart is, what it needs and how to install it, through configuration and versions, to the values, a way to check an installation and the known limits | met | By reading |
+| K3 | The README says how far the chart is supported | met | README, first paragraph |
+| K4 | The README lists what the chart does not do | met | README, "Known limits" |
+| K5 | The application's own documentation points to the chart and does not repeat it | met | The repository's README, "On Kubernetes" |
+| K6 | The release that brings the chart says so in its notes | not met | There has been no release |
+| K7 | A paragraph on recovery and a list for hardening | n.a. | Nothing to recover: no state outlives the pod. What is fixed and what is left to the cluster: README, "Security" |
+
+## L. Publishing
+
+| # | Criterion | State | Proof, or what is missing |
+|---|---|---|---|
+| L1 | The chart is published as an OCI artifact, `oci://ghcr.io/test-government/charts/mobile-id-mock`, public; chart `x.y.z` runs image `vx.y.z` | not met | Nothing is published. The tag rule is in place (deployment: "runs the image tagged v + appVersion …"); a publishing workflow is missing |
+| L2 | Images have a release tag that never moves and a tag per build of the default branch; nothing relies on `latest` | not met | No image is published. The chart never renders `latest` and refuses it as a value (C1) |
+| L3 | Nothing is published before the mock's own condition for publishing holds: a scheduled comparison with SK's DEMO service | met | Nothing publishes: `.github/workflows/` has no publishing workflow |
+| L4 | Publishing runs for a push only, once, never started by hand from a branch | n.a. | No publishing workflow |
+| L5 | Signing and verifying images is the cluster's matter; the chart offers digests | met | README, "Security"; deployment: "appends a digest to the tag" |
+| L6 | The chart is mapped to a catalogue of security measures | n.a. | Which catalogue applies is a matter of the deployment, not of a test tool's chart |
