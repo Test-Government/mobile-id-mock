@@ -65,4 +65,5 @@ make a build pass.
 |---|---|
 | What the mock does, its configuration, what it lacks | `README.md` |
 | A check every change has to pass | `scripts/ci.sh` |
+| A decision that would otherwise be argued again | `docs/adr/`, one file each (its `README.md` has the format) |
 | Anything private or about a project that uses the mock | not in this repository |
