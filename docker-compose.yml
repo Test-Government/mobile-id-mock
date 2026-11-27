@@ -1,0 +1,56 @@
+# The mock next to the test PKI its certificates come from. README, "Run with the test PKI".
+#
+#   docker compose up --build
+#
+# For a relying party that runs on the host and not in this network:
+#   PKI_HTTP_BASE=http://localhost:8180 PKI_OCSP_BASE=http://localhost:8181 docker compose up --build
+#
+# Every published port is bound to the host's loopback address (127.0.0.1): the PKI's management
+# API issues certificates and hands out their private keys to whoever reaches it, so it is not
+# for the network. `devbox run ci` refuses an entry of `ports:` without that prefix.
+
+services:
+  # The service name is the mock's default host for the PKI (PKI_BASE_URL) and, below, the host
+  # written into certificates.
+  eid-test-pki:
+    image: ghcr.io/test-government/ee-eid-test-pki:sha-8b3ea14@sha256:fabba3a4913355ca4297dc8aaee8010e67cc16bb83a3039575630cd16a087425
+    environment:
+      # Written by the PKI into every certificate it issues: where the issuer's certificate and
+      # CRL (8080) and the OCSP responder (8081) are. Whoever VALIDATES a certificate has to reach
+      # these addresses. The mock never calls them and has no setting for them.
+      PKI_HTTP_BASE: ${PKI_HTTP_BASE:-http://eid-test-pki:8080}
+      PKI_OCSP_BASE: ${PKI_OCSP_BASE:-http://eid-test-pki:8081}
+    ports:
+      - "127.0.0.1:8180:8080" # CA certificates, CRLs, trust bundles
+      - "127.0.0.1:8181:8081" # OCSP
+      - "127.0.0.1:8082:8082" # management API and its Swagger UI
+    networks:
+      - mid
+    # The image's own HEALTHCHECK (the management API answers) is what service_healthy waits for.
+
+  mobile-id-mock:
+    build: .
+    image: mobile-id-mock:local
+    depends_on:
+      eid-test-pki:
+        condition: service_healthy
+    environment:
+      # The PKI's management API, called by the mock only.
+      PKI_BASE_URL: http://eid-test-pki:8082
+      # The issuing CA for Mobile-ID certificates. The PKI image above does not have it: see the README.
+      PKI_CA: community-eidq2021e
+    ports:
+      - "127.0.0.1:8080:8080" # http://localhost:8080/mid-api for a relying party on the host
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+    networks:
+      - mid
+
+networks:
+  mid:
