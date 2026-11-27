@@ -35,7 +35,8 @@ class DemoFixtureSpec extends MockSpec {
         Map fixture = Fixtures.read(demoCase.name)
 
         expect: "a form the comparison knows, and the requests as the case writes them"
-        fixture.form in [Fixtures.RAW, Fixtures.PARSED]
+        fixture.form == Fixtures.RAW
+        fixture.exchanges.every { it.response.body instanceof String && it.response.headers["content-type"] }
         fixture.exchanges*.request == Template.JSON.readValue(Template.JSON.writeValueAsString(
                 demoCase.steps.collect { [method: it.method, path: it.path] + (it.body == null ? [:] : [body: it.body]) }), List)
 
@@ -74,7 +75,7 @@ class DemoFixtureSpec extends MockSpec {
         then: "bodies as text, headers, and nothing of the user or the moment"
         fixture.form == Fixtures.RAW
         fixture.exchanges*.response*.body.every { it instanceof String }
-        fixture.exchanges.last().response.headers["content-type"] == [name == "version" ? "text/plain;charset=utf-8" : "application/json"]
+        fixture.exchanges.last().response.headers["content-type"] == [name == "version" ? "text/plain;charset=UTF-8" : "application/json"]
         fixture.exchanges.last().response.headers["date"] == [Template.HTTP_DATE]
         ![who.phoneNumber.substring(1), who.nationalIdentityNumber.substring(0, 10)].any { text.contains(it) }
         !(text =~ /[A-Za-z0-9+\/]{100,}/).any { String found -> found =~ /[A-Z]/ }
@@ -142,7 +143,7 @@ class DemoFixtureSpec extends MockSpec {
         def polls = (Fixtures.read("long-poll-bounds").exchanges as List<Map>)[1..2]
 
         expect:
-        polls*.response*.body*.state == ["RUNNING", "RUNNING"]
+        polls.collect { Template.object(it.response.body as String).get("state").textValue() } == ["RUNNING", "RUNNING"]
         polls[0].elapsedMs in SessionService.MIN_TIMEOUT_MS..(SessionService.MIN_TIMEOUT_MS + 1000)
         polls[1].elapsedMs in SessionService.DEFAULT_TIMEOUT_MS..(SessionService.DEFAULT_TIMEOUT_MS + 1500)
     }

@@ -25,6 +25,8 @@ class CaseRunner {
     final int budget
     final long pauseMs
     int used = 0
+    /** How long the last request took, from sending it to having its answer: the pause before it is not part of it. */
+    private long lastElapsedMs = 0
     /** The names in the subjects of the certificates the answers carried: for {@link Hygiene}, never for a file. */
     final Set<String> persons = []
 
@@ -47,9 +49,8 @@ class CaseRunner {
             long elapsedMs = 0
             int polls = 0
             while (polls < step.repeatWhileRunning) {
-                long started = System.nanoTime()
                 response = send(step, who, sessionId)
-                elapsedMs = (System.nanoTime() - started).intdiv(1_000_000)
+                elapsedMs = lastElapsedMs
                 polls++
                 if (Template.object(Template.text(response.body()))?.get("state")?.textValue() != "RUNNING") {
                     break
@@ -100,11 +101,13 @@ class CaseRunner {
         }
 
         HttpResponse<byte[]> response
+        long started = System.nanoTime()
         try {
             response = http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
         } catch (HttpTimeoutException | IOException e) {
             throw new Unavailable("${step.method} ${step.path}: ${e}", e)
         }
+        lastElapsedMs = (System.nanoTime() - started).intdiv(1_000_000)
         if (response.statusCode() >= 500) {
             throw new Unavailable("${step.method} ${step.path}: HTTP ${response.statusCode()}")
         }

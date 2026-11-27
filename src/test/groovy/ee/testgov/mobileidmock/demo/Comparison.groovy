@@ -5,21 +5,18 @@ package ee.testgov.mobileidmock.demo
  * ({@code demoSync}). Per exchange: the status; the body; the headers of {@link #COMPARED_HEADERS}; the
  * facts of the signature; the profile of the certificate.
  *
- * <p>The body of a {@link Fixtures#RAW raw} fixture is compared as text, that is byte for byte, after
- * both sides were reduced to the same placeholders. The body of a {@link Fixtures#PARSED parsed} fixture
- * is a tree, and the answer is read into a tree and compared with it member by member in order: names,
- * order, null against absent and every value that is not a placeholder. Such a fixture has no headers,
- * so none are compared.
+ * <p>A body is compared as text, that is byte for byte, after both sides were reduced to the same
+ * placeholders.
  */
 class Comparison {
 
     /**
-     * The response headers that are compared, by lower-case name. Everything else is recorded by the
-     * harvest and left alone: {@code date} differs by the second, {@code content-length} and
-     * {@code transfer-encoding} follow from the body and from how it was sent, and the rest belongs to
-     * whatever stands in front of DEMO, not to the API.
+     * The response headers that are compared, by lower-case name: each has to be there with the same
+     * values or not be there. Everything else is recorded by the harvest and left alone: {@code date}
+     * differs by the second, and {@code content-length} and {@code transfer-encoding} follow from the
+     * body, whose certificates and signatures differ in length, and from how it was sent.
      */
-    static final List<String> COMPARED_HEADERS = ["content-type"]
+    static final List<String> COMPARED_HEADERS = ["content-type", "connection", "allow"]
 
     /**
      * @param issuersOwn whether the certificate has to be the fixture's CA's: true for DEMO itself, false
@@ -42,22 +39,12 @@ class Comparison {
             if (then.status != now.status) {
                 report("status", then.status, now.status)
             }
-            if (fixture.form == Fixtures.RAW || then.body instanceof String) {
-                if (then.body != now.body) {
-                    report("body, as text", then.body, now.body)
-                }
-            } else {
-                String tree = Template.JSON.writeValueAsString(then.body)
-                String read = Template.object(now.body as String)?.toString()
-                if (tree != read) {
-                    report("body, as parsed", tree, read ?: now.body)
-                }
+            if (then.body != now.body) {
+                report("body, as text", then.body, now.body)
             }
-            if (fixture.form == Fixtures.RAW) {
-                COMPARED_HEADERS.each { name ->
-                    if (then.headers[name] != now.headers[name]) {
-                        report("header ${name}", then.headers[name], now.headers[name])
-                    }
+            COMPARED_HEADERS.each { name ->
+                if (then.headers[name] != now.headers[name]) {
+                    report("header ${name}", then.headers[name], now.headers[name])
                 }
             }
 

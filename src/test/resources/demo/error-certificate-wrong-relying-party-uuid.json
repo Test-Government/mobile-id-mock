@@ -1,7 +1,7 @@
 {
     "case" : "error-certificate-wrong-relying-party-uuid",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,13 +17,20 @@
             },
             "response" : {
                 "status" : 401,
-                "body" : {
-                    "error" : "Failed to authorize user",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "110"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"Failed to authorize user\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 69,
+            "elapsedMs" : 54,
             "polls" : 1
         }
     ]

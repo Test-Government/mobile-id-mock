@@ -1,7 +1,7 @@
 {
     "case" : "signature-delivery-error",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -20,9 +20,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "sessionID" : "{sessionID}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
             },
             "elapsedMs" : 20,
             "polls" : 1
@@ -34,14 +43,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "state" : "COMPLETE",
-                    "result" : "DELIVERY_ERROR",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "120"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"COMPLETE\",\"result\":\"DELIVERY_ERROR\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 20,
+            "elapsedMs" : 22,
             "polls" : 1
         }
     ]

@@ -1,7 +1,7 @@
 {
     "case" : "error-signature-display-text-ucs2-too-long",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -22,13 +22,23 @@
             },
             "response" : {
                 "status" : 400,
-                "body" : {
-                    "error" : "displayText exceeded maximum allowed length (50 UCS-2 characters)",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "151"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"displayText exceeded maximum allowed length (50 UCS-2 characters)\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 57,
+            "elapsedMs" : 63,
             "polls" : 1
         }
     ]

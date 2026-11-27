@@ -1,7 +1,7 @@
 {
     "case" : "error-certificate-phone-number-format",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,13 +17,23 @@
             },
             "response" : {
                 "status" : 400,
-                "body" : {
-                    "error" : "phoneNumber must contain of + and numbers(8-30)",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "133"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"phoneNumber must contain of + and numbers(8-30)\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 76,
+            "elapsedMs" : 48,
             "polls" : 1
         }
     ]

@@ -1,7 +1,7 @@
 {
     "case" : "certificate-not-mid-client",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,13 +17,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "result" : "NOT_FOUND",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "96"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"result\":\"NOT_FOUND\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 36,
+            "elapsedMs" : 37,
             "polls" : 1
         }
     ]

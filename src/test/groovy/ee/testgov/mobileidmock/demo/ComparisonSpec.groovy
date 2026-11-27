@@ -10,25 +10,6 @@ class ComparisonSpec extends Specification {
 
     static final String BODY = '{"state":"COMPLETE","result":"OK","time":"{time}"}'
 
-    def "a parsed fixture: #answer is #verdict"() {
-        given:
-        Map fixture = [form: Fixtures.PARSED, exchanges: [exchange(Template.JSON.readValue(BODY, LinkedHashMap), null)]]
-
-        expect:
-        Comparison.differences(fixture, [exchange(answer, ["content-type": ["text/html"]])], false).empty == same
-
-        where:
-        answer                                                             || same
-        BODY                                                               || true
-        '{ "state" : "COMPLETE",\n "result" : "OK", "time" : "{time}" }'   || true   // whitespace is not in a tree
-        '{"result":"OK","state":"COMPLETE","time":"{time}"}'               || false  // order
-        '{"state":"COMPLETE","result":"OK","cert":null,"time":"{time}"}'   || false  // null is not absent
-        '{"state":"COMPLETE","time":"{time}"}'                             || false  // absent
-        '{"state":"COMPLETE","result":"ok","time":"{time}"}'               || false  // a value
-        '{"state":"COMPLETE","result":"OK","time":"2026-11-23 23:47:45"}'  || false  // a time that is not in the form of {time}
-        verdict = same ? "the fixture's" : "a difference"
-    }
-
     def "a raw fixture: #answer with #headers is #verdict"() {
         given:
         Map fixture = [form: Fixtures.RAW, exchanges: [exchange(BODY, ["content-type": ["application/json"], "date": [Template.HTTP_DATE], "server": ["a"]])]]
@@ -38,9 +19,14 @@ class ComparisonSpec extends Specification {
 
         where:
         answer                                                | headers                                     || same
-        BODY                                                  | ["content-type": ["application/json"]]      || true   // only content-type is compared
+        BODY                                                  | ["content-type": ["application/json"]]      || true   // the date and the server are not compared
+        BODY                                                  | ["content-type": ["application/json"], "connection": ["close"]] || false
+        BODY                                                  | ["content-type": ["application/json"], "allow": ["GET"]] || false
         '{"state":"COMPLETE","result":"OK", "time":"{time}"}' | ["content-type": ["application/json"]]      || false  // one space
         BODY + "\n"                                           | ["content-type": ["application/json"]]      || false
+        '{"result":"OK","state":"COMPLETE","time":"{time}"}'  | ["content-type": ["application/json"]]      || false  // order
+        '{"state":"COMPLETE","result":"OK","cert":null,"time":"{time}"}' | ["content-type": ["application/json"]] || false // null is not absent
+        '{"state":"COMPLETE","result":"OK","time":"2026-11-23 23:47:45"}' | ["content-type": ["application/json"]] || false // a time that is not in the form of {time}
         BODY                                                  | ["content-type": ["application/json;charset=utf-8"]] || false
         BODY                                                  | [:]                                         || false
         verdict = same ? "the fixture's" : "a difference"
@@ -48,13 +34,14 @@ class ComparisonSpec extends Specification {
 
     def "a status, a signature fact and a certificate where there was none are differences"() {
         given:
-        Map fixture = [form: Fixtures.PARSED, exchanges: [exchange(BODY, null) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]]]
+        Map headers = ["content-type": ["application/json"]]
+        Map fixture = [form: Fixtures.RAW, exchanges: [exchange(BODY, headers) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]]]
 
         expect:
-        Comparison.differences(fixture, [exchange(BODY, null) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]], false) == []
-        Comparison.differences(fixture, [exchange(BODY, null) + [facts: [signature: [bytes: 256, scheme: Crypto.RSA]]]], false).size() == 1
-        Comparison.differences(fixture, [exchange(BODY, null)], false).size() == 1
-        Comparison.differences(fixture, [exchange(BODY, null, 404) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]], false).size() == 1
+        Comparison.differences(fixture, [exchange(BODY, headers) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]], false) == []
+        Comparison.differences(fixture, [exchange(BODY, headers) + [facts: [signature: [bytes: 256, scheme: Crypto.RSA]]]], false).size() == 1
+        Comparison.differences(fixture, [exchange(BODY, headers)], false).size() == 1
+        Comparison.differences(fixture, [exchange(BODY, headers, 404) + [facts: [signature: [bytes: 64, scheme: Crypto.ECDSA]]]], false).size() == 1
         Comparison.differences(fixture, [], false).size() == 1
     }
 
@@ -133,7 +120,7 @@ class ComparisonSpec extends Specification {
                 ["allow": ["POST"], "authorization": [Template.HEADER_VALUE], "date": [Template.HEADER_VALUE], "server": ["a"], "x-session-token": [Template.HEADER_VALUE]]
     }
 
-    private static Map exchange(Object body, Map headers, int status = 200) {
-        [request: [method: "GET", path: "/x"], response: [status: status, body: body] + (headers == null ? [:] : [headers: headers])]
+    private static Map exchange(String body, Map headers, int status = 200) {
+        [request: [method: "GET", path: "/x"], response: [status: status, headers: headers, body: body]]
     }
 }

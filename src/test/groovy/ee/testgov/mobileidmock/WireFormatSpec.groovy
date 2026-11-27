@@ -15,7 +15,7 @@ import java.time.Duration
 /**
  * The bytes and the headers of every answer the mock makes: the members that are there, their order, no
  * null, no whitespace, the content type, and no header beyond {@code Date}, {@code Content-Type} and
- * {@code Content-Length} (and {@code Allow} with a 405). Values that differ from call to call are named by the placeholders
+ * {@code Content-Length} (and {@code Connection: close} with a 400). Values that differ from call to call are named by the placeholders
  * of {@link Template}; everything else is literal.
  */
 class WireFormatSpec extends MockSpec {
@@ -55,7 +55,7 @@ class WireFormatSpec extends MockSpec {
 
         then:
         response.asByteArray() == Files.readString(Path.of("src", "main", "resources", "demo-version.txt")).strip().getBytes("UTF-8")
-        response.header("Content-Type") == "text/plain;charset=utf-8"
+        response.header("Content-Type") == "text/plain;charset=UTF-8"
         response.headers()*.name as Set == ["Date", "Content-Type", "Content-Length"] as Set
     }
 
@@ -139,25 +139,27 @@ class WireFormatSpec extends MockSpec {
         then:
         response.statusCode() == status
         Template.reduce(response.asString(), OK).body == String.format(ERROR, error)
-        jsonHeaders(response, allow == null ? [] : ["Allow"])
-        response.header("Allow") == allow
+
+        and: "a 400 closes the connection, and no answer has an Allow header, as on DEMO"
+        jsonHeaders(response, status == 400 ? ["Connection"] : [])
+        response.header("Connection") == (status == 400 ? "close" : null)
 
         where:
-        status | method   | path                                                              | send                                                                                    || error                                     | allow
-        400    | "POST"   | "${BASE}/certificate"                                             | [:]                                                                                     || "nationalIdentityNumber must not be null" | null
-        400    | "GET"    | "${BASE}/signature/session/x?timeoutMs=abc"                       | null                                                                                    || "Invalid query parameter type"            | null
-        401    | "POST"   | "${BASE}/signature"                                               | sessionRequest(OK.phoneNumber, OK.nationalIdentityNumber, [relyingPartyName: "OTHER"]) || "Failed to authorize user"                | null
-        404    | "GET"    | "${BASE}/signature/session/00000000-0000-0000-0000-000000000000" | null                                                                                    || "Session does not exist"                  | null
-        404    | "GET"    | "${BASE}/nope"                                                    | null                                                                                    || "Not found"                               | null
-        404    | "POST"   | "${BASE}/nope"                                                    | [:]                                                                                     || "Not found"                               | null
-        404    | "GET"    | "/"                                                               | null                                                                                    || "Not found"                               | null
-        404    | "GET"    | "/MID-API/version"                                                | null                                                                                    || "Not found"                               | null
-        405    | "GET"    | "${BASE}/certificate"                                             | null                                                                                    || "Method not allowed: GET"                 | "POST"
-        405    | "PUT"    | "${BASE}/signature"                                               | null                                                                                    || "Method not allowed: PUT"                 | "POST"
-        405    | "DELETE" | "${BASE}/authentication"                                          | null                                                                                    || "Method not allowed: DELETE"              | "POST"
-        405    | "POST"   | "${BASE}/version"                                                 | [:]                                                                                     || "Method not allowed: POST"                | "GET, HEAD"
-        405    | "POST"   | "${BASE}/signature/session/x"                                     | [:]                                                                                     || "Method not allowed: POST"                | "GET, HEAD"
-        405    | "PATCH"  | "/health"                                                         | null                                                                                    || "Method not allowed: PATCH"               | "GET, HEAD"
+        status | method   | path                                                              | send                                                                                    || error
+        400    | "POST"   | "${BASE}/certificate"                                             | [:]                                                                                     || "relyingPartyName must not be null"
+        400    | "GET"    | "${BASE}/signature/session/x?timeoutMs=abc"                       | null                                                                                    || "Invalid query parameter type"
+        401    | "POST"   | "${BASE}/signature"                                               | sessionRequest(OK.phoneNumber, OK.nationalIdentityNumber, [relyingPartyName: "OTHER"]) || "Failed to authorize user"
+        404    | "GET"    | "${BASE}/signature/session/00000000-0000-0000-0000-000000000000" | null                                                                                    || "Session does not exist"
+        404    | "GET"    | "${BASE}/nope"                                                    | null                                                                                    || "Not found"
+        404    | "POST"   | "${BASE}/nope"                                                    | [:]                                                                                     || "Not found"
+        404    | "GET"    | "/"                                                               | null                                                                                    || "Not found"
+        404    | "GET"    | "/MID-API/version"                                                | null                                                                                    || "Not found"
+        405    | "GET"    | "${BASE}/certificate"                                             | null                                                                                    || "Method not allowed: GET"
+        405    | "PUT"    | "${BASE}/signature"                                               | null                                                                                    || "Method not allowed: PUT"
+        405    | "DELETE" | "${BASE}/authentication"                                          | null                                                                                    || "Method not allowed: DELETE"
+        405    | "POST"   | "${BASE}/version"                                                 | [:]                                                                                     || "Method not allowed: POST"
+        405    | "POST"   | "${BASE}/signature/session/x"                                     | [:]                                                                                     || "Method not allowed: POST"
+        405    | "PATCH"  | "/health"                                                         | null                                                                                    || "Method not allowed: PATCH"
     }
 
     def "a body that is not a JSON object with string members is 400 with the mock's own message: #body"() {
@@ -170,7 +172,7 @@ class WireFormatSpec extends MockSpec {
         then:
         response.statusCode() == 400
         Template.reduce(response.asString(), OK).body == String.format(ERROR, "Malformed request body")
-        jsonHeaders(response)
+        jsonHeaders(response, ["Connection"])
 
         where:
         [path, body] << [["certificate", "signature", "authentication"],
@@ -199,7 +201,7 @@ class WireFormatSpec extends MockSpec {
         expect:
         http().get("${BASE}/version/").asByteArray() == http().get("${BASE}/version").asByteArray()
         Template.reduce(http().contentType(contentType).body("{}").post("${BASE}/certificate/").asString(), OK).body ==
-                String.format(ERROR, "nationalIdentityNumber must not be null")
+                String.format(ERROR, "relyingPartyName must not be null")
 
         where:
         contentType << ["application/json", "text/plain", "application/x-www-form-urlencoded"]
@@ -211,10 +213,10 @@ class WireFormatSpec extends MockSpec {
 
         expect:
         Template.reduce(http().contentType("application/json").body(body).post("${BASE}/certificate").asString(), OK).body ==
-                String.format(ERROR, "nationalIdentityNumber must not be null")
+                String.format(ERROR, "relyingPartyName must not be null")
 
         where:
-        body << ['{}', '{"nationalIdentityNumber":null}', '{"other":1,"more":{"a":[]}}']
+        body << ['{}', '{"relyingPartyName":null}', '{"other":1,"more":{"a":[]}}']
     }
 
     def "a failure of the mock itself is 500 with a fixed message, whatever failed: #failure.class.simpleName"() {
@@ -252,7 +254,7 @@ class WireFormatSpec extends MockSpec {
         head.statusCode() == get.statusCode()
         head.statusCode() == status
         head.asByteArray().length == 0
-        head.headers()*.name as Set == ["Date", "Content-Type", "Content-Length"] as Set
+        head.headers()*.name as Set == get.headers()*.name as Set
         head.header("Content-Type") == get.header("Content-Type")
         head.header("Content-Length") == get.header("Content-Length")
 
@@ -275,7 +277,7 @@ class WireFormatSpec extends MockSpec {
 
         then:
         response.statusCode() == 405
-        response.header("Allow") == "POST"
+        response.header("Allow") == null
         response.header("Content-Type") == "application/json"
         response.asByteArray().length == 0
     }

@@ -56,7 +56,7 @@ Under `/mid-api`, as on DEMO:
 | `POST /signature`, `POST /authentication` | `{sessionID}` |
 | `GET /signature/session/{id}?timeoutMs=`, `GET /authentication/session/{id}?timeoutMs=` | `{state, result, signature{algorithm, value}, cert, time, traceId}`; `result` once complete, `signature` for `OK`, `cert` for an `OK` authentication |
 | `GET /version` | the version line of the DEMO service the fixtures are from (`src/main/resources/demo-version.txt`) |
-| any error | `{error, time, traceId}` with 400, 401, 404, 405, 413 or 500; a 405 has an `Allow` header |
+| any error | `{error, time, traceId}` with 400, 401, 404, 405, 413 or 500 |
 | `HEAD` of a path that has `GET` | the answer to `GET` without the body |
 
 The generated OpenAPI document is served at `/openapi.json` with Swagger UI at `/docs`; the committed
@@ -113,9 +113,10 @@ escape `"`, `\` and control characters only, and the bytes are UTF-8. No seriali
 part: the application's JSON mapper (`http/RequestJson`) reads request bodies and cannot write.
 `WireFormatSpec` holds the bytes of every answer.
 
-The headers of an answer are `Date`, `Content-Type` and `Content-Length`, and `Allow` with a 405.
-`Content-Type` is `application/json` for JSON and `text/plain;charset=utf-8` for the version. Nothing is
-compressed, whatever the caller accepts.
+The headers of an answer are `Date`, `Content-Type` and `Content-Length`, and with a 400
+`Connection: close`: the mock closes the connection after a 400, as DEMO does. A 405 has no `Allow`
+header, as on DEMO. `Content-Type` is `application/json` for JSON and `text/plain;charset=UTF-8` for
+the version. Nothing is compressed, whatever the caller accepts.
 
 No answer is the web framework's own: a path that is no route, a method a route does not have, a body
 that cannot be read and a failure inside the mock are all written in `http/Answers` as the error body.
@@ -182,37 +183,39 @@ whom it answered:
   nothing about the person, their value. The serial number and the key identifiers are kept as their
   length; the certificate, the key and the names are not kept.
 - A signature is kept as its length and the scheme under which it verified against the certificate.
-
-A fixture says in `form` what its answers are:
-
-| `form` | Body | Headers | Comparison |
-| --- | --- | --- | --- |
-| `raw` | the text of the bytes DEMO sent | every name; the value of those that describe the answer (`Template.HEADERS_KEPT`), `{httpDate}` for `Date`, `{cookie}` for `Set-Cookie`, `{value}` for any other | byte for byte, and the `Content-Type` header |
-| `parsed` | the JSON tree that was read: members in their order, `null` as `null` | none | member by member in order: names, order, `null` against absent, every value that is not a placeholder |
+- A body is the text of the bytes DEMO sent, with the placeholders in it.
+- Of the headers every name is kept. The value is kept for those that describe the answer
+  (`Template.HEADERS_KEPT`); it is `{httpDate}` for `Date`, `{cookie}` for `Set-Cookie` and `{value}`
+  for any other, so nothing of a session or a token can reach a file.
+- `elapsedMs` is the time from sending a request to having its answer, of the last poll when a status
+  was polled more than once (`polls`).
 
 ```json
 {
     "case" : "certificate-not-mid-client",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [ {
         "request" : { "method" : "POST", "path" : "/certificate", "body" : {
             "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000", "relyingPartyName" : "DEMO",
             "phoneNumber" : "{phoneNumber}", "nationalIdentityNumber" : "{nationalIdentityNumber}" } },
-        "response" : { "status" : 200, "body" : { "result" : "NOT_FOUND", "time" : "{time}", "traceId" : "{traceId}" } },
-        "elapsedMs" : 36,
+        "response" : {
+            "status" : 200,
+            "headers" : { "content-length" : [ "96" ], "content-type" : [ "application/json" ], "date" : [ "{httpDate}" ] },
+            "body" : "{\"result\":\"NOT_FOUND\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}" },
+        "elapsedMs" : 37,
         "polls" : 1
     } ]
 }
 ```
 
-**All 49 fixtures are `parsed`.** They are converted from answers kept as parsed JSON, so they prove
-the members, their order, absent against `null` and the values, and they cannot prove whitespace,
-string escaping or any header. A harvest writes `raw` fixtures and replaces them; the comparison
-(`demo/Comparison`) switches by `form`, fixture by fixture. Of the headers only `Content-Type` is
-compared: `Date` differs by the second, `Content-Length` and `Transfer-Encoding` follow from the body
-and from how it was sent, and the rest belongs to whatever stands in front of DEMO, not to the API.
+All 49 fixtures are from one harvest. The comparison (`demo/Comparison`) is the same for the mock and
+for DEMO: the status; the body byte for byte, so members, order, absence, whitespace and escaping; and
+of the headers `Content-Type`, `Connection` and `Allow`, each of which has to be there with the same
+value or not be there. The other headers are not compared: `Date` differs by the second, and
+`Content-Length` follows from the body, whose certificates and signatures differ in length. DEMO sent
+no header beyond these.
 
 The mock's certificates come from another CA than DEMO's, so the replay compares a certificate's
 profile without what belongs to the issuing CA: the values of the issuer's name and the addresses in
@@ -241,15 +244,12 @@ whole certificate profile, the issuer included.
 The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment says.
 
 It sends one request at a time, half a second apart, and refuses to send more than the worst case of
-the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice about 72).
+the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice 72).
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
 not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
 
 ## Known gaps
 
-- **No raw fixture.** Whitespace, string escaping and headers of DEMO's answers are unknown until a
-  harvest; the mock's own choice for them is in [What is on the wire](#what-is-on-the-wire). The
-  harvest and the byte comparison are written and have not run against DEMO.
 - **Certificates.** ee-eid-test-pki has no Mobile-ID issuer and no Mobile-ID leaf profile, and
   `PKI_CA` names a CA it does not have, so an `OK` flow works only with a `CertificateProvider` of the
   caller's own. The comparison of a PKI leaf with DEMO's profile is written and skipped
@@ -263,8 +263,6 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
   the test number (immediately for `NOT_MID_CLIENT` and `DELIVERY_ERROR`, 1.5 to 15 s for the others).
 - **A second poll of the same session** does not end the first one with `RUNNING`, as the
   documentation says the service does.
-- **Several faults in one request**: which one is reported is known for single faults and for an
-  empty certificate request only.
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
@@ -273,18 +271,29 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 
 ## Known differences
 
-Where no fixture holds DEMO's answer, the answer is the mock's own choice. These are all of them:
+Where no fixture holds DEMO's answer, or DEMO does not always give the same one, the answer is the
+mock's own choice. These are all of them:
 
 - **A path that is no route**: 404 with `{"error":"Not found",…}`. So is a path in other letter case.
-- **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and an `Allow` header.
-  DEMO's 405 is known for `GET /certificate` only, and only its body: whether it sends `Allow` is not.
+- **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and no `Allow` header.
+  That is DEMO's answer to `GET /certificate` (fixture `error-certificate-method-not-allowed`); for
+  every other path and method it is assumed.
 - **`HEAD`** of a path that has `GET` is answered as `GET` without the body, also for a session status,
   which holds the poll as `GET` does.
 - **A body that cannot be read** (no body, `null`, an array, text that is not JSON, a member that is not
-  a string): 400 with `Malformed request body`. DEMO's answer is known for `{}` and for absent members.
+  a string): 400 with `Malformed request body`, and the connection closed as after every 400. DEMO's
+  answer is known for `{}` and for absent members.
+- **Several faults in one request.** DEMO does not always report the same one: to an empty certificate
+  request (`{}`) it has answered `nationalIdentityNumber must not be null` and `relyingPartyName must
+  not be null` at different times. The fixture `error-certificate-empty-body` holds the second, and the
+  mock always reports that one: it checks `relyingPartyName`, `nationalIdentityNumber`, `phoneNumber`,
+  `relyingPartyUUID`, in this order, then the form of the phone and identity numbers, then the
+  members of a session request. The order beyond the first is the mock's own.
 - **A request without `Content-Type: application/json`** is read as JSON all the same.
 - **A body of more than 1 MB**: 413 with `Content Too Large`.
 - **A failure inside the mock**, the PKI included: 500 with `Internal error`.
+- **`Connection: close`** follows a 400 and nothing else. On DEMO that is so for the answers the
+  fixtures hold (200, 400, 401, 404, 405); what it does after a 413 or a 500 is not known.
 - **A path with a trailing slash** is the path without it.
 - **The length of `displayText`**: DEMO's message says 100 GSM-7 or 50 UCS-2 characters, and the
   fixtures hold one text over each limit. The mock counts septets for GSM-7 (a character of the

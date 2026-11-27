@@ -1,7 +1,7 @@
 {
     "case" : "certificate-ok-eidq2021e",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,12 +17,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "result" : "OK",
-                    "cert" : "{certificate}",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "1559"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"result\":\"OK\",\"cert\":\"{certificate}\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
             "facts" : {
                 "certificate" : {
@@ -224,7 +230,7 @@
                     ]
                 }
             },
-            "elapsedMs" : 56,
+            "elapsedMs" : 60,
             "polls" : 1
         }
     ]

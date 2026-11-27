@@ -1,7 +1,7 @@
 {
     "case" : "version",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -11,9 +11,20 @@
             },
             "response" : {
                 "status" : 200,
+                "headers" : {
+                    "content-length" : [
+                        "43"
+                    ],
+                    "content-type" : [
+                        "text/plain;charset=UTF-8"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
                 "body" : "Version: 2026.46.1. Built: 17.11.2026 12:30"
             },
-            "elapsedMs" : 321,
+            "elapsedMs" : 385,
             "polls" : 1
         }
     ]

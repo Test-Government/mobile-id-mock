@@ -1,7 +1,7 @@
 {
     "case" : "long-poll-bounds",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -20,11 +20,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "sessionID" : "{sessionID}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
             },
-            "elapsedMs" : 23,
+            "elapsedMs" : 22,
             "polls" : 1
         },
         {
@@ -34,13 +43,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "state" : "RUNNING",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "93"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"RUNNING\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 1159,
+            "elapsedMs" : 1599,
             "polls" : 1
         },
         {
@@ -50,13 +66,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "state" : "RUNNING",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "93"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"RUNNING\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 10414,
+            "elapsedMs" : 10489,
             "polls" : 1
         },
         {
@@ -66,13 +89,23 @@
             },
             "response" : {
                 "status" : 400,
-                "body" : {
-                    "error" : "Invalid query parameter type",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "114"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"Invalid query parameter type\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 18,
+            "elapsedMs" : 39,
             "polls" : 1
         }
     ]

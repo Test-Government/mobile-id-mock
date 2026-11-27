@@ -1,7 +1,7 @@
 {
     "case" : "error-signature-missing-hash-type",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -19,13 +19,23 @@
             },
             "response" : {
                 "status" : 400,
-                "body" : {
-                    "error" : "hashType allowed values are: SHA256, SHA384 or SHA512",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "139"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"hashType allowed values are: SHA256, SHA384 or SHA512\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 76,
+            "elapsedMs" : 50,
             "polls" : 1
         }
     ]

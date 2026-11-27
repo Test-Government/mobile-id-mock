@@ -1,7 +1,7 @@
 {
     "case" : "certificate-ok-eidsk2016",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,12 +17,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "result" : "OK",
-                    "cert" : "{certificate}",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "2031"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"result\":\"OK\",\"cert\":\"{certificate}\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
             "facts" : {
                 "certificate" : {
@@ -219,7 +225,7 @@
                     ]
                 }
             },
-            "elapsedMs" : 21,
+            "elapsedMs" : 23,
             "polls" : 1
         }
     ]

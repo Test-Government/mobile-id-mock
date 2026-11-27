@@ -9,19 +9,12 @@ import java.nio.file.Path
 /**
  * The answers of SK's DEMO, one file per case under {@code src/test/resources/demo}: what was asked (in
  * placeholders), what came back (reduced to placeholders and facts, see {@link Template}), and when.
- * They hold answers, not users. A fixture says in {@code form} what its answers are:
- * <ul>
- *   <li>{@link #RAW}: written by the harvest. A body is the text of the bytes DEMO sent and the headers
- *       are kept; the comparison is byte for byte.</li>
- *   <li>{@link #PARSED}: converted from answers kept as parsed JSON. A JSON body is the tree that was
- *       read (members in their order, null as null), so whitespace and escaping are unknown, and there
- *       are no headers. A harvest replaces such a fixture with a raw one.</li>
- * </ul>
+ * They hold answers, not users. A fixture is written by the harvest and is {@link #RAW}: a body is the
+ * text of the bytes DEMO sent, the headers are kept, and the comparison is byte for byte.
  */
 class Fixtures {
 
     static final String RAW = "raw"
-    static final String PARSED = "parsed"
 
     static final Path DIRECTORY = Path.of("src", "test", "resources", "demo")
 

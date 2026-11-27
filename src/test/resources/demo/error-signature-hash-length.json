@@ -1,7 +1,7 @@
 {
     "case" : "error-signature-hash-length",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -20,13 +20,23 @@
             },
             "response" : {
                 "status" : 400,
-                "body" : {
-                    "error" : "The length of the hash must match the type of hash",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "136"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"The length of the hash must match the type of hash\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
-            "elapsedMs" : 12,
+            "elapsedMs" : 15,
             "polls" : 1
         }
     ]

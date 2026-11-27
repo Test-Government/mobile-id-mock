@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * Checks of the request bodies; a failed one raises {@link BadRequestException}, mapped to HTTP 400
  * with the message as {@code error}. Every message is the DEMO service's own, harvested with one fault
  * per request (fixtures {@code error-*}). Which fault the service reports when a request has several is
- * known for an empty certificate request only.
+ * not fixed there; the mock checks in the order of this class.
  */
 public final class RequestValidation {
 
@@ -69,10 +69,12 @@ public final class RequestValidation {
     }
 
     private static void user(String relyingPartyUuid, String relyingPartyName, String phoneNumber, String nationalIdentityNumber) {
-        // An empty request is answered with the identity number; the order of the rest is this mock's.
+        // DEMO does not always report the same one of several absent members: an empty request has
+        // been answered with the identity number and with the name (fixture error-certificate-empty-body
+        // holds the name). The mock reports the name first; the order of the rest is its own.
+        required("relyingPartyName", relyingPartyName);
         required("nationalIdentityNumber", nationalIdentityNumber);
         required("phoneNumber", phoneNumber);
-        required("relyingPartyName", relyingPartyName);
         required("relyingPartyUUID", relyingPartyUuid);
         if (!PHONE_NUMBER.matcher(phoneNumber).matches()) {
             throw new BadRequestException("phoneNumber must contain of + and numbers(8-30)");

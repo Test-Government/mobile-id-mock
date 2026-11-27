@@ -1,7 +1,7 @@
 {
     "case" : "signature-ok-eidq2021e-sha384",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -17,12 +17,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "result" : "OK",
-                    "cert" : "{certificate}",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "1559"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"result\":\"OK\",\"cert\":\"{certificate}\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
             "facts" : {
                 "certificate" : {
@@ -224,7 +230,7 @@
                     ]
                 }
             },
-            "elapsedMs" : 36,
+            "elapsedMs" : 35,
             "polls" : 1
         },
         {
@@ -243,11 +249,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "sessionID" : "{sessionID}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
             },
-            "elapsedMs" : 18,
+            "elapsedMs" : 16,
             "polls" : 1
         },
         {
@@ -257,16 +272,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "state" : "COMPLETE",
-                    "result" : "OK",
-                    "signature" : {
-                        "algorithm" : "SHA384WithECEncryption",
-                        "value" : "{signature}"
-                    },
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "258"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"COMPLETE\",\"result\":\"OK\",\"signature\":{\"algorithm\":\"SHA384WithECEncryption\",\"value\":\"{signature}\"},\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
             "facts" : {
                 "signature" : {
@@ -274,7 +291,7 @@
                     "scheme" : "ECDSA over the submitted hash itself, value r || s"
                 }
             },
-            "elapsedMs" : 2558,
+            "elapsedMs" : 2653,
             "polls" : 1
         }
     ]

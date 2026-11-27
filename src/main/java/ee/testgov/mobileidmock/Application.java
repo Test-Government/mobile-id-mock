@@ -102,8 +102,9 @@ public final class Application {
                     .withUiPath("/docs")
                     .withDocumentationPath("/openapi.json")));
 
+            // DEMO closes the connection after a 400, and after no other answer the fixtures hold.
             cfg.routes.exception(BadRequestException.class,
-                    (e, ctx) -> Answers.json(ApiError.of(e.getMessage())).send(ctx.status(400)));
+                    (e, ctx) -> Answers.json(ApiError.of(e.getMessage())).send(ctx.status(400).header("Connection", "close")));
             cfg.routes.exception(UnauthorizedException.class,
                     (e, ctx) -> Answers.json(ApiError.of(e.getMessage())).send(ctx.status(401)));
             // The PKI not supplying a leaf: one line that says why.
@@ -125,6 +126,8 @@ public final class Application {
                 if (status.getCode() >= 400) {
                     cfg.routes.error(status.getCode(), ctx -> {
                         if (!JsonBody.sent(ctx)) {
+                            // DEMO's 405 has no Allow header (fixture error-certificate-method-not-allowed).
+                            ctx.res().setHeader("Allow", null);
                             Answers.json(ApiError.of(refusal(status, ctx))).send(ctx);
                         }
                     });

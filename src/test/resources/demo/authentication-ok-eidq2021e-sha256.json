@@ -1,7 +1,7 @@
 {
     "case" : "authentication-ok-eidq2021e-sha256",
-    "form" : "parsed",
-    "harvested" : "2026-11-23",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
     "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
     "exchanges" : [
         {
@@ -20,11 +20,20 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "sessionID" : "{sessionID}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
             },
-            "elapsedMs" : 26,
+            "elapsedMs" : 25,
             "polls" : 1
         },
         {
@@ -34,17 +43,18 @@
             },
             "response" : {
                 "status" : 200,
-                "body" : {
-                    "state" : "COMPLETE",
-                    "result" : "OK",
-                    "signature" : {
-                        "algorithm" : "SHA256WithECEncryption",
-                        "value" : "{signature}"
-                    },
-                    "cert" : "{certificate}",
-                    "time" : "{time}",
-                    "traceId" : "{traceId}"
-                }
+                "headers" : {
+                    "content-length" : [
+                        "1524"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"COMPLETE\",\"result\":\"OK\",\"signature\":{\"algorithm\":\"SHA256WithECEncryption\",\"value\":\"{signature}\"},\"cert\":\"{certificate}\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
             },
             "facts" : {
                 "certificate" : {
@@ -221,7 +231,7 @@
                     "scheme" : "ECDSA over the submitted hash itself, value r || s"
                 }
             },
-            "elapsedMs" : 2592,
+            "elapsedMs" : 2582,
             "polls" : 1
         }
     ]
