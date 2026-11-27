@@ -16,6 +16,7 @@ step shellcheck scripts/*.sh
 # shellcheck disable=SC2016 # $0 is awk's
 step awk '/^ *#/ { next } /^ *ports: *$/ { p = 1; next } p && /^ *- / { n++; if ($0 !~ /^ *- "127\.0\.0\.1:/) { bad = 1; print FNR ": " $0 }; next } { p = 0; if (/^ *ports:/) { bad = 1; print FNR ": " $0 } } END { exit bad || !n }' docker-compose.yml
 step hadolint Dockerfile
+step actionlint .github/workflows/*.yml
 step ./gradlew build
 # The build rewrites docs/openapi.json from the annotations; the committed copy has to be that text.
 step git diff --exit-code -- docs/openapi.json

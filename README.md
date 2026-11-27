@@ -348,8 +348,8 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image, no CI, no scheduled `demoSync`.** The gate lints the `Dockerfile`; nothing
-  builds an image from it or runs one. A drift of DEMO is reported by one failing run: nothing
+- **No published image, no scheduled `demoSync`.** CI runs `devbox run ci` and nothing else: it
+  lints the `Dockerfile`, and nothing builds an image from it or runs one. A drift of DEMO is reported by one failing run: nothing
   tells a drift from one odd answer of a shared service.
 
 ## Known differences

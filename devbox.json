@@ -3,7 +3,8 @@
     "temurin-bin-25": "latest",
     "gitleaks":       "latest",
     "shellcheck":     "latest",
-    "hadolint":       "latest"
+    "hadolint":       "latest",
+    "actionlint":     "latest"
   },
   "shell": {
     "scripts": {
