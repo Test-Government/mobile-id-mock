@@ -31,7 +31,8 @@ yaml_value() {
 }
 
 step "version and appVersion are the mock's version"
-gradle_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)
+# x.y.z-SNAPSHOT between releases, x.y.z in a release commit, nothing else (scripts/version.sh).
+gradle_version=$(sh scripts/version.sh project)
 chart_version=$(yaml_value "$chart/Chart.yaml" version)
 app_version=$(yaml_value "$chart/Chart.yaml" appVersion)
 [ -n "$gradle_version" ] || fail "no version found in build.gradle.kts"
@@ -181,6 +182,21 @@ for file in Chart.yaml values.yaml values.schema.json README.md templates/deploy
     grep -qx "mobile-id-mock/$file" build/chart/package/files.txt || fail "the package lacks $file"
 done
 cat build/chart/package/files.txt
+
+step "a published package runs the image it was built with, by digest"
+# What scripts/publish.sh does with a real build, here with made-up ones: a build of main and a
+# release. The script itself checks what the package's defaults render.
+rm -rf build/chart/published
+sh scripts/chart-package.sh 9.9.9-dev.20260101000000.g0a1b2c3 sha-0a1b2c3 \
+    sha256:0000000000000000000000000000000000000000000000000000000000000000 build/chart/published
+sh scripts/chart-package.sh 9.9.9 '' \
+    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published
+if sh scripts/chart-package.sh 9.9.9-SNAPSHOT '' \
+    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published 2> /dev/null; then
+    fail "a package of a -SNAPSHOT version was made: nothing is published under one"
+fi
+tar -xzOf build/chart/published/mobile-id-mock-9.9.9.tgz mobile-id-mock/README.md | grep -q '^Chart version 9.9.9, ' \
+    || fail "the README in the package does not carry the package's version"
 
 step "README.md is what helm-docs writes"
 helm-docs --chart-search-root helm --log-level warning
