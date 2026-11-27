@@ -1,0 +1,30 @@
+{
+    "case" : "error-certificate-phone-number-format",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/certificate",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumberWithoutPlus}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}"
+                }
+            },
+            "response" : {
+                "status" : 400,
+                "body" : {
+                    "error" : "phoneNumber must contain of + and numbers(8-30)",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 76,
+            "polls" : 1
+        }
+    ]
+}

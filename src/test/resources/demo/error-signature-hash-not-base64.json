@@ -1,0 +1,33 @@
+{
+    "case" : "error-signature-hash-not-base64",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/signature",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "not base64!",
+                    "hashType" : "SHA256",
+                    "language" : "ENG"
+                }
+            },
+            "response" : {
+                "status" : 400,
+                "body" : {
+                    "error" : "hash must be valid Base64 string with length between 44 and 88",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 66,
+            "polls" : 1
+        }
+    ]
+}

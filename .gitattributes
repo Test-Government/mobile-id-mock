@@ -1,0 +1,9 @@
+# LF line endings on every checkout: a CRLF shebang breaks the Gradle wrapper script on Linux and macOS.
+* text=auto eol=lf
+
+# Explicit for the files that MUST stay LF:
+gradlew     text eol=lf
+*.sh        text eol=lf
+
+# The fixtures hold the text of answers and are compared byte for byte.
+src/test/resources/demo/*.json text eol=lf

@@ -1,0 +1,79 @@
+{
+    "case" : "long-poll-bounds",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/signature",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "93cSRnvwjUDaYV6W/mt+H4+l7cvIIRgNOnQRwWv0X8Q=",
+                    "hashType" : "SHA256",
+                    "language" : "ENG"
+                }
+            },
+            "response" : {
+                "status" : 200,
+                "body" : {
+                    "sessionID" : "{sessionID}"
+                }
+            },
+            "elapsedMs" : 23,
+            "polls" : 1
+        },
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/signature/session/{sessionID}?timeoutMs=1"
+            },
+            "response" : {
+                "status" : 200,
+                "body" : {
+                    "state" : "RUNNING",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 1159,
+            "polls" : 1
+        },
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/signature/session/{sessionID}"
+            },
+            "response" : {
+                "status" : 200,
+                "body" : {
+                    "state" : "RUNNING",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 10414,
+            "polls" : 1
+        },
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/signature/session/{sessionID}?timeoutMs=abc"
+            },
+            "response" : {
+                "status" : 400,
+                "body" : {
+                    "error" : "Invalid query parameter type",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 18,
+            "polls" : 1
+        }
+    ]
+}

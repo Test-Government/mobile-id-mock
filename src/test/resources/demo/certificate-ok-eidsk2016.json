@@ -1,0 +1,226 @@
+{
+    "case" : "certificate-ok-eidsk2016",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/certificate",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}"
+                }
+            },
+            "response" : {
+                "status" : 200,
+                "body" : {
+                    "result" : "OK",
+                    "cert" : "{certificate}",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "facts" : {
+                "certificate" : {
+                    "version" : 3,
+                    "serialNumberBytes" : 16,
+                    "signatureAlgorithm" : {
+                        "oid" : "1.2.840.113549.1.1.11",
+                        "name" : "SHA256withRSA",
+                        "parameters" : "NULL"
+                    },
+                    "issuer" : [
+                        {
+                            "type" : "2.5.4.6",
+                            "name" : "C",
+                            "encoding" : "PrintableString",
+                            "value" : "EE"
+                        },
+                        {
+                            "type" : "2.5.4.10",
+                            "name" : "O",
+                            "encoding" : "UTF8String",
+                            "value" : "AS Sertifitseerimiskeskus"
+                        },
+                        {
+                            "type" : "2.5.4.97",
+                            "name" : "organizationIdentifier",
+                            "encoding" : "UTF8String",
+                            "value" : "NTREE-10747013"
+                        },
+                        {
+                            "type" : "2.5.4.3",
+                            "name" : "CN",
+                            "encoding" : "UTF8String",
+                            "value" : "TEST of EID-SK 2016"
+                        }
+                    ],
+                    "validity" : {
+                        "seconds" : 157817141,
+                        "encoding" : [
+                            "UTCTime",
+                            "UTCTime"
+                        ]
+                    },
+                    "subject" : [
+                        {
+                            "type" : "2.5.4.6",
+                            "name" : "C",
+                            "encoding" : "PrintableString",
+                            "value" : "{country}"
+                        },
+                        {
+                            "type" : "2.5.4.3",
+                            "name" : "CN",
+                            "encoding" : "UTF8String",
+                            "value" : "{givenName},{surname}"
+                        },
+                        {
+                            "type" : "2.5.4.4",
+                            "name" : "SURNAME",
+                            "encoding" : "UTF8String",
+                            "value" : "{surname}"
+                        },
+                        {
+                            "type" : "2.5.4.42",
+                            "name" : "GIVENNAME",
+                            "encoding" : "UTF8String",
+                            "value" : "{givenName}"
+                        },
+                        {
+                            "type" : "2.5.4.5",
+                            "name" : "SERIALNUMBER",
+                            "encoding" : "PrintableString",
+                            "value" : "PNO{country}-{nationalIdentityNumber}"
+                        }
+                    ],
+                    "publicKey" : {
+                        "algorithm" : "EC",
+                        "curve" : "OID 1.2.840.10045.3.1.7"
+                    },
+                    "extensions" : [
+                        {
+                            "oid" : "2.5.29.19",
+                            "name" : "basicConstraints",
+                            "critical" : false,
+                            "der" : "3000",
+                            "value" : [ ]
+                        },
+                        {
+                            "oid" : "2.5.29.15",
+                            "name" : "keyUsage",
+                            "critical" : true,
+                            "der" : "03020640",
+                            "value" : [
+                                "nonRepudiation"
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.32",
+                            "name" : "certificatePolicies",
+                            "critical" : false,
+                            "der" : "3073306606092b06010401ce1f12013059301e06082b0601050507020230121a104f6e6c7920666f722054455354494e47303706082b06010505070201162b68747470733a2f2f736b6964736f6c7574696f6e732e65752f656e2f7265706f7369746f72792f4350532f3009060704008bec400102",
+                            "value" : [
+                                [
+                                    "OID 1.3.6.1.4.1.10015.18.1",
+                                    [
+                                        [
+                                            "OID 1.3.6.1.5.5.7.2.2",
+                                            [
+                                                "VisibleString Only for TESTING"
+                                            ]
+                                        ],
+                                        [
+                                            "OID 1.3.6.1.5.5.7.2.1",
+                                            "IA5String https://skidsolutions.eu/en/repository/CPS/"
+                                        ]
+                                    ]
+                                ],
+                                [
+                                    "OID 0.4.0.194112.1.2"
+                                ]
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.14",
+                            "name" : "subjectKeyIdentifier",
+                            "critical" : false,
+                            "value" : "OCTET STRING {20 bytes}"
+                        },
+                        {
+                            "oid" : "1.3.6.1.5.5.7.1.3",
+                            "name" : "qcStatements",
+                            "critical" : false,
+                            "der" : "30819e3008060604008e460101301506082b06010505070b023009060704008bec4901013013060604008e4601063009060704008e46010601305c060604008e46010530523050164a68747470733a2f2f736b6964736f6c7574696f6e732e65752f656e2f7265706f7369746f72792f636f6e646974696f6e732d666f722d7573652d6f662d6365727469666963617465732f1302454e3008060604008e460104",
+                            "value" : [
+                                [
+                                    "OID 0.4.0.1862.1.1"
+                                ],
+                                [
+                                    "OID 1.3.6.1.5.5.7.11.2",
+                                    [
+                                        "OID 0.4.0.194121.1.1"
+                                    ]
+                                ],
+                                [
+                                    "OID 0.4.0.1862.1.6",
+                                    [
+                                        "OID 0.4.0.1862.1.6.1"
+                                    ]
+                                ],
+                                [
+                                    "OID 0.4.0.1862.1.5",
+                                    [
+                                        [
+                                            "IA5String https://skidsolutions.eu/en/repository/conditions-for-use-of-certificates/",
+                                            "PrintableString EN"
+                                        ]
+                                    ]
+                                ],
+                                [
+                                    "OID 0.4.0.1862.1.4"
+                                ]
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.35",
+                            "name" : "authorityKeyIdentifier",
+                            "critical" : false,
+                            "value" : [
+                                {
+                                    "[0]" : "OCTET STRING {20 bytes}"
+                                }
+                            ]
+                        },
+                        {
+                            "oid" : "1.3.6.1.5.5.7.1.1",
+                            "name" : "authorityInfoAccess",
+                            "critical" : false,
+                            "der" : "306f302906082b06010505073001861d687474703a2f2f6169612e64656d6f2e736b2e65652f65696432303136304206082b06010505073002863668747470733a2f2f736b2e65652f75706c6f61642f66696c65732f544553545f6f665f4549442d534b5f323031362e6465722e637274",
+                            "value" : [
+                                [
+                                    "OID 1.3.6.1.5.5.7.48.1",
+                                    {
+                                        "[6]" : "http://aia.demo.sk.ee/eid2016"
+                                    }
+                                ],
+                                [
+                                    "OID 1.3.6.1.5.5.7.48.2",
+                                    {
+                                        "[6]" : "https://sk.ee/upload/files/TEST_of_EID-SK_2016.der.crt"
+                                    }
+                                ]
+                            ]
+                        }
+                    ]
+                }
+            },
+            "elapsedMs" : 21,
+            "polls" : 1
+        }
+    ]
+}

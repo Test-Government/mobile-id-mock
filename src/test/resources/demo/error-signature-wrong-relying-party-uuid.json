@@ -1,0 +1,33 @@
+{
+    "case" : "error-signature-wrong-relying-party-uuid",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/signature",
+                "body" : {
+                    "relyingPartyUUID" : "11111111-1111-1111-1111-111111111111",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "93cSRnvwjUDaYV6W/mt+H4+l7cvIIRgNOnQRwWv0X8Q=",
+                    "hashType" : "SHA256",
+                    "language" : "ENG"
+                }
+            },
+            "response" : {
+                "status" : 401,
+                "body" : {
+                    "error" : "Failed to authorize user",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 67,
+            "polls" : 1
+        }
+    ]
+}

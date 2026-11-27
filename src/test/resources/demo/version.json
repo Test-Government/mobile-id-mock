@@ -1,0 +1,20 @@
+{
+    "case" : "version",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/version"
+            },
+            "response" : {
+                "status" : 200,
+                "body" : "Version: 2026.46.1. Built: 17.11.2026 12:30"
+            },
+            "elapsedMs" : 321,
+            "polls" : 1
+        }
+    ]
+}

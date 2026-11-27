@@ -1,0 +1,171 @@
+package ee.testgov.mobileidmock;
+
+import ee.testgov.mobileidmock.config.MockConfig;
+import ee.testgov.mobileidmock.http.Answers;
+import ee.testgov.mobileidmock.http.ApiError;
+import ee.testgov.mobileidmock.http.AuthenticationRoutes;
+import ee.testgov.mobileidmock.http.BadRequestException;
+import ee.testgov.mobileidmock.http.CertificateRoutes;
+import ee.testgov.mobileidmock.http.JsonBody;
+import ee.testgov.mobileidmock.http.RequestJson;
+import ee.testgov.mobileidmock.http.SessionStatusRoutes;
+import ee.testgov.mobileidmock.http.SignatureRoutes;
+import ee.testgov.mobileidmock.http.UnauthorizedException;
+import ee.testgov.mobileidmock.http.VersionRoutes;
+import ee.testgov.mobileidmock.outcome.OutcomeEngine;
+import ee.testgov.mobileidmock.outcome.TestAccounts;
+import ee.testgov.mobileidmock.pki.CertificateProvider;
+import ee.testgov.mobileidmock.pki.EidTestPkiCertificateProvider;
+import ee.testgov.mobileidmock.pki.PkiException;
+import ee.testgov.mobileidmock.session.InMemorySessionStore;
+import ee.testgov.mobileidmock.session.SessionService;
+import ee.testgov.mobileidmock.signature.Signer;
+import io.javalin.Javalin;
+import io.javalin.compression.CompressionStrategy;
+import io.javalin.http.Context;
+import io.javalin.http.HttpStatus;
+import io.javalin.openapi.HttpMethod;
+import io.javalin.openapi.OpenApi;
+import io.javalin.openapi.OpenApiContent;
+import io.javalin.openapi.OpenApiResponse;
+import io.javalin.openapi.plugin.OpenApiPlugin;
+import io.javalin.openapi.plugin.swagger.SwaggerPlugin;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Entry point for the Mobile-ID REST mock service.
+ */
+public final class Application {
+
+    private static final Logger log = LoggerFactory.getLogger(Application.class);
+
+    /**
+     * The {@code error} of every 500 and of a path that is no route. Both are the mock's own wording:
+     * no fixture holds what DEMO says in either case.
+     */
+    static final String INTERNAL_ERROR = "Internal error";
+    static final String NOT_FOUND = "Not found";
+
+    private Application() {
+    }
+
+    static void main() {
+        MockConfig config = MockConfig.fromEnv();
+        Javalin app = create(config);
+        app.start(config.port());
+
+        log.info("mobile-id-mock listening on :{} serving MID REST under {}", config.port(), MockConfig.BASE_PATH);
+        log.info("Relying party: {} ({})", config.relyingPartyName(), config.relyingPartyUuid());
+        log.info("Using ee-eid-test-pki at {}, CA {}, timeout {} ms", config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout().toMillis());
+    }
+
+    /** Builds the Javalin application without starting it, so tests can drive it on a random port. */
+    public static Javalin create(MockConfig config) {
+        return create(config, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout()));
+    }
+
+    /** Overload allowing a substitute {@link CertificateProvider} (used by tests). */
+    public static Javalin create(MockConfig config, CertificateProvider certificateProvider) {
+        SessionService sessions = new SessionService(new InMemorySessionStore(config.sessionTtl()), config,
+                new OutcomeEngine(new TestAccounts()), certificateProvider, new Signer());
+
+        return Javalin.create(cfg -> {
+            cfg.startup.showJavalinBanner = false;
+            cfg.startup.showOldJavalinVersionWarning = false;
+            cfg.concurrency.useVirtualThreads = true;
+            // Reads request bodies only: every answer is written member by member (Answers, JsonBody).
+            cfg.jsonMapper(new RequestJson());
+            cfg.http.prefer405over404 = true;
+            // An answer is its bytes, whatever the caller accepts: no Content-Encoding.
+            cfg.http.compressionStrategy = CompressionStrategy.NONE;
+
+            // Access log: one line per interaction, keyed by matched route template rather than the
+            // concrete path, so a session id never repeats in it.
+            cfg.requestLogger.http((ctx, ms) -> {
+                log.info("{} {} -> {} ({} ms)", ctx.method(), route(ctx), ctx.statusCode(), Math.round(ms));
+            });
+
+            // A configured port of 0 means "bind a random free port" (used by tests); document the
+            // default port instead so the served/exported spec never advertises http://localhost:0.
+            int docPort = config.port() == 0 ? MockConfig.defaults().port() : config.port();
+            cfg.registerPlugin(new OpenApiPlugin(openApi -> openApi
+                    .withDocumentationPath("/openapi.json")
+                    .withDefinitionConfiguration((_, definition) -> definition
+                            .info(info -> info
+                                    .title("mobile-id-mock")
+                                    .version("0.1.0")
+                                    .description("Mock of the Mobile-ID (MID) REST API. Every answer that is not 200 has the error body: "
+                                            + "also the 404 of a path that is not listed here and the 405 of a listed path with another method."))
+                            .server(server -> server.url("http://localhost:" + docPort)))));
+            cfg.registerPlugin(new SwaggerPlugin(swagger -> swagger
+                    .withUiPath("/docs")
+                    .withDocumentationPath("/openapi.json")));
+
+            cfg.routes.exception(BadRequestException.class,
+                    (e, ctx) -> Answers.json(ApiError.of(e.getMessage())).send(ctx.status(400)));
+            cfg.routes.exception(UnauthorizedException.class,
+                    (e, ctx) -> Answers.json(ApiError.of(e.getMessage())).send(ctx.status(401)));
+            // The PKI not supplying a leaf: one line that says why.
+            cfg.routes.exception(PkiException.class, (e, ctx) -> {
+                log.error("{} {} failed: {}", ctx.method(), route(ctx), e.getMessage());
+                Answers.json(ApiError.of(INTERNAL_ERROR)).send(ctx.status(500));
+            });
+            // Anything else is the mock's own fault: the cause goes to the log and never to the caller.
+            cfg.routes.exception(Exception.class, (e, ctx) -> {
+                log.error("{} {} failed", ctx.method(), route(ctx), e);
+                Answers.json(ApiError.of(INTERNAL_ERROR)).send(ctx.status(500));
+            });
+
+            // What the web framework refuses by itself has its own body, so every such status gets the
+            // error body here: a path that is no route (404), a method a route does not have (405), a
+            // body larger than the server reads (413), and whatever else it may come up with. An answer
+            // a route wrote itself (the 404 of an unknown session) is left as it is.
+            for (HttpStatus status : HttpStatus.values()) {
+                if (status.getCode() >= 400) {
+                    cfg.routes.error(status.getCode(), ctx -> {
+                        if (!JsonBody.sent(ctx)) {
+                            Answers.json(ApiError.of(refusal(status, ctx))).send(ctx);
+                        }
+                    });
+                }
+            }
+
+            cfg.routes.get("/health", Application::health);
+            cfg.routes.head("/health", Application::health);
+
+            VersionRoutes.register(cfg.routes);
+            CertificateRoutes.register(cfg.routes, sessions);
+            SignatureRoutes.register(cfg.routes, sessions);
+            AuthenticationRoutes.register(cfg.routes, sessions);
+            SessionStatusRoutes.register(cfg.routes, sessions);
+        });
+    }
+
+    /** DEMO's message for a 405 (fixture error-certificate-method-not-allowed); for the rest the mock's own. */
+    private static String refusal(HttpStatus status, Context ctx) {
+        return switch (status) {
+            case NOT_FOUND -> NOT_FOUND;
+            case METHOD_NOT_ALLOWED -> "Method not allowed: " + ctx.method();
+            default -> status.getMessage();
+        };
+    }
+
+    /** The matched route template, or the concrete path of a request that matched none: {@code ctx.endpoint()} throws for it. */
+    private static String route(Context ctx) {
+        try {
+            return ctx.endpoint().path;
+        } catch (RuntimeException e) {
+            return ctx.path();
+        }
+    }
+
+    @OpenApi(summary = "Liveness probe", path = "/health", methods = HttpMethod.GET, tags = "Health",
+            responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = Health.class)))
+    private static void health(Context ctx) {
+        JsonBody.object().string("status", "ok").send(ctx);
+    }
+
+    public record Health(String status) {
+    }
+}

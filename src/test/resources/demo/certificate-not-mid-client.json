@@ -1,0 +1,30 @@
+{
+    "case" : "certificate-not-mid-client",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/certificate",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}"
+                }
+            },
+            "response" : {
+                "status" : 200,
+                "body" : {
+                    "result" : "NOT_FOUND",
+                    "time" : "{time}",
+                    "traceId" : "{traceId}"
+                }
+            },
+            "elapsedMs" : 36,
+            "polls" : 1
+        }
+    ]
+}

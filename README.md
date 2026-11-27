@@ -1,2 +1,298 @@
 # mobile-id-mock
-Mock of the Mobile-ID REST API (MID DEMO replacement) for local and CI testing
+
+Local/CI mock of SK's [Mobile-ID (MID) REST API](https://github.com/SK-EID/MID), standing in for the
+DEMO service (`https://tsp.demo.sk.ee/mid-api`). Covers the certificate request, signing and
+authentication with their status polls, and the version. Its answers are DEMO's answers; its users are
+its own. Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
+package layout).
+
+SK publishes no machine-readable specification for this API. The contract is three things together:
+the API document in `SK-EID/MID`, SK's `mid-rest-java-client`, and what DEMO answers. The build checks
+the mock against the last two: SK's client drives it, and its answers are compared with answers DEMO
+gave ([Compared with DEMO](#compared-with-demo)). Nothing checks it against the API document; where the
+mock follows the document and not a fixture, or neither, [Known differences](#known-differences) says so.
+
+## Stack
+
+Java 25 · Javalin · Jackson (reads request bodies, writes nothing) · Caffeine (in-memory sessions) ·
+Gradle. Tests: Spock + rest-assured. Signing uses the JDK's own providers.
+
+Certificates aren't embedded: the mock fetches each user's leaves and keys at runtime from
+[ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) (`PKI_BASE_URL`, issuing CA
+`PKI_CA`), so a client's OCSP/CRL validation resolves against that PKI. **That PKI does not issue
+Mobile-ID certificates yet**; until it does, an OK flow needs a `CertificateProvider` of the caller's
+own, as the tests have. See [Known gaps](#known-gaps).
+
+How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
+
+- A leaf is the PKI's. The mock downloads its PKCS#12 and, only if the PKI answers 404, has the identity
+  issued: once, both leaves in one call, then downloads again. The PKI issues a leaf anew on every
+  issue call, so the mock never issues what the PKI already has.
+- One identity (country and identity number) is handled by one request at a time, so concurrent first
+  uses issue it once.
+- The mock keeps a leaf for as long as it runs and does not ask again. ee-eid-test-pki keeps issued
+  leaves in its container and loses them when the container is recreated: **restart the mock after the
+  PKI**, or the mock serves certificates the PKI does not know.
+- Every call has a timeout (`PKI_TIMEOUT_MS`, for connecting and for each answer). A PKI that is
+  unreachable, slow, without the CA or answering anything unexpected ends the request with HTTP 500
+  and one log line that says which.
+
+## Run
+
+```bash
+./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
+./gradlew run                # serve on :8080
+curl localhost:8080/health   # {"status":"ok"}
+java -jar build/libs/mobile-id-mock-*-all.jar
+```
+
+## API
+
+Under `/mid-api`, as on DEMO:
+
+| Method and path | Answer |
+| --- | --- |
+| `POST /certificate` | `{result, cert, time, traceId}`: `OK` with the signing certificate, or `NOT_FOUND` without `cert` |
+| `POST /signature`, `POST /authentication` | `{sessionID}` |
+| `GET /signature/session/{id}?timeoutMs=`, `GET /authentication/session/{id}?timeoutMs=` | `{state, result, signature{algorithm, value}, cert, time, traceId}`; `result` once complete, `signature` for `OK`, `cert` for an `OK` authentication |
+| `GET /version` | the version line of the DEMO service the fixtures are from (`src/main/resources/demo-version.txt`) |
+| any error | `{error, time, traceId}` with 400, 401, 404, 405, 413 or 500; a 405 has an `Allow` header |
+| `HEAD` of a path that has `GET` | the answer to `GET` without the body |
+
+The generated OpenAPI document is served at `/openapi.json` with Swagger UI at `/docs`; the committed
+copy [`docs/openapi.json`](docs/openapi.json) is rewritten on every build. It describes the mock; it is
+not SK's.
+
+A session is decided when it is created and completes `COMPLETION_DELAY_MS` later. A status poll
+sleeps until that moment or until `timeoutMs` (1000 to 120000, default 10000), whichever is first:
+no polling inside, an answer at the moment of completion, one parked virtual thread per waiting poll.
+
+The signature is made over the submitted hash itself, never hashed again: ECDSA with the value as
+`r || s` (64 bytes for P-256) for an EC key, PKCS#1 v1.5 over the DigestInfo for an RSA key.
+
+### Accounts and outcomes
+
+The mock has its own users (`outcome/TestAccounts`); none of them is a test number of DEMO. An account
+is the pair of phone number and national identity number, and its outcome is fixed. Account `NN` exists
+once per country:
+
+| `NN` | Estonia: phone / identity number | Lithuania: phone / identity number | Session result |
+| --- | --- | --- | --- |
+| 01 | `+37200900001` / `30001010015` | `+37000900001` / `30001015011` | `OK` |
+| 02 | `+37200900002` / `30001010026` | `+37000900002` / `30001015022` | `OK` |
+| 03 | `+37200900003` / `30001010037` | `+37000900003` / `30001015033` | `OK` |
+| 04 | `+37200900004` / `30001010048` | `+37000900004` / `30001015044` | `OK` |
+| 05 | `+37200900005` / `30001010059` | `+37000900005` / `30001015055` | `NOT_MID_CLIENT` |
+| 06 | `+37200900006` / `30001010060` | `+37000900006` / `30001015066` | `DELIVERY_ERROR` |
+| 07 | `+37200900007` / `30001010070` | `+37000900007` / `30001015077` | `USER_CANCELLED` |
+| 08 | `+37200900008` / `30001010081` | `+37000900008` / `30001015088` | `SIGNATURE_HASH_MISMATCH` |
+| 09 | `+37200900009` / `30001010092` | `+37000900009` / `30001015099` | `SIM_ERROR` |
+| 10 | `+37200900010` / `30001010102` | `+37000900010` / `30001015109` | `PHONE_ABSENT` |
+| 11 | `+37200900011` / `30001010113` | `+37000900011` / `30001015112` | `TIMEOUT` |
+
+The rule behind the table: phone `+372009000NN` or `+370009000NN`; identity number `30001010NN` or
+`30001015NN` followed by its check digit.
+
+- The phone numbers have a national number that starts with 0. As far as the published numbering plans
+  of Estonia and Lithuania say, no subscriber has such a number, so none of them is somebody's phone.
+- The identity numbers are personal codes in a valid form with a correct check digit (both countries
+  compute it the same way): a man born on 1 January 1900.
+- Every certificate is issued to `TESTER ÕIE` (given name) `MOCK-ŽŠ TESTING` (surname). The country of a
+  certificate follows the phone number: `LT` for `+370`, `EE` otherwise.
+
+The certificate request answers `OK` with the signing certificate for every account but 05, and
+`NOT_FOUND` for 05 and for any pair that is not in the table. A session of a pair that is not in the
+table ends as `NOT_MID_CLIENT`. The request is validated first, as DEMO validates it: an identity
+number is 11 digits, a phone number `+` and 8 to 30 digits; the check digit is not checked.
+
+### What is on the wire
+
+Every JSON answer is written member by member in `http/Answers`: which members there are, in which
+order, and when a member is absent. No member is ever `null`, the text has no whitespace, strings
+escape `"`, `\` and control characters only, and the bytes are UTF-8. No serialisation library takes
+part: the application's JSON mapper (`http/RequestJson`) reads request bodies and cannot write.
+`WireFormatSpec` holds the bytes of every answer.
+
+The headers of an answer are `Date`, `Content-Type` and `Content-Length`, and `Allow` with a 405.
+`Content-Type` is `application/json` for JSON and `text/plain;charset=utf-8` for the version. Nothing is
+compressed, whatever the caller accepts.
+
+No answer is the web framework's own: a path that is no route, a method a route does not have, a body
+that cannot be read and a failure inside the mock are all written in `http/Answers` as the error body.
+`WireFormatSpec` holds the bytes and the header names of each.
+
+A request body is a JSON object whose known members are strings. Nothing is converted: a number or a
+boolean where a string belongs is a 400, like an array, `null`, no body or text that is not JSON.
+Unknown members are ignored, and a member that is `null` is read as absent.
+
+The log names an account by its number (`account 07 EE`) or says `a pair that is not an account`; it
+never has a phone or identity number.
+
+## Configuration
+
+| Env var               | Default                                | Purpose                                  |
+| --------------------- | -------------------------------------- | ---------------------------------------- |
+| `PORT`                | `8080`                                 | HTTP port                                |
+| `PKI_BASE_URL`        | `http://eid-test-pki:8082`             | ee-eid-test-pki management API           |
+| `PKI_CA`              | `community-eidq2021e`                  | Issuing CA of the leaves in that PKI     |
+| `PKI_TIMEOUT_MS`      | `10000`                                | Timeout of every call to that PKI: for connecting, and for each answer |
+| `RP_UUID`             | `00000000-0000-0000-0000-000000000000` | DEMO relying party UUID (case-sensitive) |
+| `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
+| `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
+| `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
+
+## Compared with DEMO
+
+`./gradlew build` runs these comparisons, none of which leaves the machine:
+
+- **SK's client** (`ClientAcceptanceSpec`): `mid-rest-java-client` 1.7 drives the certificate, signing
+  and authentication flows, parses every answer with its own classes, maps the accounts' outcomes
+  to its own exceptions, and its `MidAuthenticationResponseValidator` accepts the authentication.
+- **DEMO's answers** (`demo/DemoFixtureSpec`): the request sequences of `demo/DemoCase` are replayed
+  against the mock, with the mock's own accounts, and the answers must be the ones in the fixtures
+  (all cases but the one that only measures the long poll).
+
+Not a comparison with DEMO: the certificates of the tests are built from the certificate profiles in
+the fixtures (`pki/TestCerts`), and `demo/CertificateProfileSpec` reads the profile of such a
+certificate back and expects the same profile. That is a round trip. It proves that the reader and the
+builder of profiles agree on everything a profile holds, so the replay above runs with certificates of
+DEMO's shape, and it proves nothing about the certificates the mock serves outside the tests. That
+comparison is the pending one under [Known gaps](#known-gaps).
+
+### Fixtures: answers, not users
+
+`src/test/resources/demo` has one file per case. A fixture holds what DEMO answered and nothing about
+whom it answered:
+
+- The requests are written with placeholders (`{phoneNumber}`, `{nationalIdentityNumber}`). Which of
+  SK's test numbers provokes a case on DEMO, and which of the mock's accounts stands for it in the
+  replay, is in `demo/Persona`: the only place in the repository that has SK's test numbers.
+- In an answer, every value that belongs to the user or to the moment is a placeholder
+  (`demo/Template`): `{phoneNumber}`, `{nationalIdentityNumber}` (and the two malformed forms a request
+  can carry them in, `{phoneNumberWithoutPlus}` and `{nationalIdentityNumberTenDigits}`), `{sessionID}`,
+  `{time}`, `{traceId}`, `{certificate}`, `{signature}`. A placeholder replaces one value of one known
+  form (a UUID, 32 hexadecimal digits, Base64 of a certificate) in the text of the answer and touches
+  nothing around it. A time, trace id or session id that does not have the form stays and shows up as a
+  difference; a `cert` or signature value that cannot be read never stays, it becomes
+  `{notACertificate}` or `{notASignature}`, a difference as well.
+- A certificate is kept as its profile (`demo/CertificateProfile`) under `facts`: issuer and subject by
+  attribute type, order and string type, with the subject's values as placeholders (`{givenName}`,
+  `{surname}`, `{country}`, `{nationalIdentityNumber}`); the kind of key; the signature algorithm; the
+  length of validity; the extensions in their order with their criticality and, where the value says
+  nothing about the person, their value. The serial number and the key identifiers are kept as their
+  length; the certificate, the key and the names are not kept.
+- A signature is kept as its length and the scheme under which it verified against the certificate.
+
+A fixture says in `form` what its answers are:
+
+| `form` | Body | Headers | Comparison |
+| --- | --- | --- | --- |
+| `raw` | the text of the bytes DEMO sent | every name; the value of those that describe the answer (`Template.HEADERS_KEPT`), `{httpDate}` for `Date`, `{cookie}` for `Set-Cookie`, `{value}` for any other | byte for byte, and the `Content-Type` header |
+| `parsed` | the JSON tree that was read: members in their order, `null` as `null` | none | member by member in order: names, order, `null` against absent, every value that is not a placeholder |
+
+```json
+{
+    "case" : "certificate-not-mid-client",
+    "form" : "parsed",
+    "harvested" : "2026-11-23",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [ {
+        "request" : { "method" : "POST", "path" : "/certificate", "body" : {
+            "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000", "relyingPartyName" : "DEMO",
+            "phoneNumber" : "{phoneNumber}", "nationalIdentityNumber" : "{nationalIdentityNumber}" } },
+        "response" : { "status" : 200, "body" : { "result" : "NOT_FOUND", "time" : "{time}", "traceId" : "{traceId}" } },
+        "elapsedMs" : 36,
+        "polls" : 1
+    } ]
+}
+```
+
+**All 49 fixtures are `parsed`.** They are converted from answers kept as parsed JSON, so they prove
+the members, their order, absent against `null` and the values, and they cannot prove whitespace,
+string escaping or any header. A harvest writes `raw` fixtures and replaces them; the comparison
+(`demo/Comparison`) switches by `form`, fixture by fixture. Of the headers only `Content-Type` is
+compared: `Date` differs by the second, `Content-Length` and `Transfer-Encoding` follow from the body
+and from how it was sent, and the rest belongs to whatever stands in front of DEMO, not to the API.
+
+The mock's certificates come from another CA than DEMO's, so the replay compares a certificate's
+profile without what belongs to the issuing CA: the values of the issuer's name and the addresses in
+the authority information access and the CRL distribution points.
+
+### The harvest and the check
+
+The fixtures are only as current as their last comparison with DEMO. That is one task, the only one
+that calls the real service, with SK's test numbers:
+
+```bash
+./gradlew demoSync                   # core cases: fail if DEMO's answers differ from the fixtures
+./gradlew demoSync -Pscope=full      # every case
+./gradlew demoSync -Pmode=harvest    # every case, and rewrite the fixtures and demo-version.txt
+./gradlew demoSync -Pcase=<name>     # one case (with either mode)
+```
+
+The harvest keeps the raw body and the headers of every answer, reduces them to placeholders and
+facts, and writes that: no test number, certificate or signature of DEMO reaches a file. Before it
+writes anything it checks every reduced answer for what a fixture must not hold (`demo/Hygiene`: SK's
+test numbers in any form, a run of Base64 as long as a certificate or a signature, a PEM block, a name
+from a certificate), and if one of them holds any of it, it writes no file at all and fails. The check
+makes the same reduction and the same comparison as the build, with DEMO in the mock's place and the
+whole certificate profile, the issuer included.
+
+The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment says.
+
+It sends one request at a time, half a second apart, and refuses to send more than the worst case of
+the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice about 72).
+DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
+not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
+
+## Known gaps
+
+- **No raw fixture.** Whitespace, string escaping and headers of DEMO's answers are unknown until a
+  harvest; the mock's own choice for them is in [What is on the wire](#what-is-on-the-wire). The
+  harvest and the byte comparison are written and have not run against DEMO.
+- **Certificates.** ee-eid-test-pki has no Mobile-ID issuer and no Mobile-ID leaf profile, and
+  `PKI_CA` names a CA it does not have, so an `OK` flow works only with a `CertificateProvider` of the
+  caller's own. The comparison of a PKI leaf with DEMO's profile is written and skipped
+  (`CertificateProfileSpec`, "PENDING"); it runs with `MID_PKI_BASE_URL` set. The fixtures hold the
+  profiles the PKI has to produce: those of eight DEMO certificates, for signing and authentication,
+  of three chains.
+- **One profile per leaf type.** DEMO issues different users certificates of different chains, with an
+  EC or an RSA key and with the common name in different orders. The mock asks the PKI for one kind;
+  only the tests' provider builds the others.
+- **Timing.** Every session completes after the one configured delay. On DEMO the delay depends on
+  the test number (immediately for `NOT_MID_CLIENT` and `DELIVERY_ERROR`, 1.5 to 15 s for the others).
+- **A second poll of the same session** does not end the first one with `RUNNING`, as the
+  documentation says the service does.
+- **Several faults in one request**: which one is reported is known for single faults and for an
+  empty certificate request only.
+- **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
+  to measure it. The lower bound and the default are as measured.
+- **No way to add users** beyond the 22 accounts.
+- **No Dockerfile, no CI, no scheduled `demoSync`.** A drift is reported by one failing run: nothing
+  tells a drift from one odd answer of a shared service.
+
+## Known differences
+
+Where no fixture holds DEMO's answer, the answer is the mock's own choice. These are all of them:
+
+- **A path that is no route**: 404 with `{"error":"Not found",…}`. So is a path in other letter case.
+- **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and an `Allow` header.
+  DEMO's 405 is known for `GET /certificate` only, and only its body: whether it sends `Allow` is not.
+- **`HEAD`** of a path that has `GET` is answered as `GET` without the body, also for a session status,
+  which holds the poll as `GET` does.
+- **A body that cannot be read** (no body, `null`, an array, text that is not JSON, a member that is not
+  a string): 400 with `Malformed request body`. DEMO's answer is known for `{}` and for absent members.
+- **A request without `Content-Type: application/json`** is read as JSON all the same.
+- **A body of more than 1 MB**: 413 with `Content Too Large`.
+- **A failure inside the mock**, the PKI included: 500 with `Internal error`.
+- **A path with a trailing slash** is the path without it.
+- **The length of `displayText`**: DEMO's message says 100 GSM-7 or 50 UCS-2 characters, and the
+  fixtures hold one text over each limit. The mock counts septets for GSM-7 (a character of the
+  alphabet's extension table, such as `€` or `[`, counts twice; any other once, whether or not the
+  alphabet has it) and 16-bit units for UCS-2 (a character outside the Basic Multilingual Plane counts
+  twice).
+- **`timeoutMs`**: a whole number with or without a sign, however large, is brought into the bounds;
+  anything else is 400 with DEMO's message. DEMO's answer is known for `1`, for none and for `abc`.
+- **Compression**: the mock never compresses an answer.
+- Whatever the HTTP server refuses before the application sees a request (a request line or a header
+  it cannot parse) is the server's own answer, not the error body.
