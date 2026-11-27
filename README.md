@@ -40,7 +40,8 @@ How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 ## Run
 
 ```bash
-devbox run ci                # the gate, and all that CI runs: the checks of scripts/ci.sh, ./gradlew build among them
+devbox run ci                # the gate: the checks of scripts/ci.sh, ./gradlew build and the chart's among them
+devbox run e2e               # the cluster half (scripts/e2e.sh): needs Docker, see "On Kubernetes"
 ./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
 ./gradlew run                # serve on :8080
 curl localhost:8080/health   # {"status":"ok"}
@@ -136,6 +137,29 @@ They are set on three different parties, and mixing them up is the usual mistake
 
 The mock itself starts without the PKI and answers `/health` without it; it asks the PKI when the
 first request needs a certificate.
+
+## On Kubernetes
+
+[`helm/mobile-id-mock`](helm/mobile-id-mock/README.md) is a Helm chart for the mock: one pod, a
+Service, the configuration above as values. Its README has the values, what the chart needs (a
+test PKI, whose address is the one required value) and what it cannot do: the mock keeps its
+sessions in memory, so it runs as one pod and a rollout ends every open session.
+
+```bash
+helm install mid ./helm/mobile-id-mock --set pki.baseUrl=http://<pki service>.<namespace>.svc:8082
+```
+
+`devbox run ci` lints, renders and unit-tests the chart without a cluster. `devbox run e2e`
+([`scripts/e2e.sh`](scripts/e2e.sh)) is the half that needs one: it builds the image, creates a
+[kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
+installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
+`helm test`, and then asks the mock through a node port: health and version, one session per
+failure account, request validation, an upgrade and a rollback, and the PKI stopped. **It has
+not run anywhere**: it needs a Docker daemon, and the first run is the pull request's.
+
+Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind
+`E2E_OK_FLOW=1`, which is off: they cannot pass until the test PKI has a Mobile-ID issuer
+([Known gaps](#known-gaps)).
 
 ## API
 
@@ -367,9 +391,18 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image, no scheduled `demoSync`.** CI runs `devbox run ci` and nothing else: it
-  lints the `Dockerfile`, and nothing builds an image from it or runs one. A drift of DEMO is reported by one failing run: nothing
-  tells a drift from one odd answer of a shared service.
+- **No published image or chart, no scheduled `demoSync`.** `devbox run ci` lints the
+  `Dockerfile` and renders the chart; it builds no image and has no cluster. A drift of DEMO is
+  reported by one failing run: nothing tells a drift from one odd answer of a shared service.
+- **Never run on a cluster.** `scripts/e2e.sh` builds the image and installs the chart on a kind
+  cluster, and it has not run yet, so nothing has shown that the image starts under the chart's
+  security settings. Its `OK` flows are switched off until the test PKI issues Mobile-ID
+  certificates. What the chart itself lacks is in its
+  [README](helm/mobile-id-mock/README.md#known-limits) and in
+  [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
+- **One pod.** Sessions are in the memory of the process: a second instance behind the same
+  address breaks status polls, and a restart ends every open session.
+- **No graceful stop.** The process ends when it is told to; an open status poll is cut.
 
 ## Known differences
 
