@@ -8,17 +8,24 @@
 # "restricted" profile, and then asks the mock from outside the pod, through a node port.
 #
 #   E2E_OK_FLOW=1   also run the OK flows and the checks of the certificate (chain, OCSP,
-#                   profile). OFF by default, and it FAILS when switched on today: the pinned
-#                   test PKI has no Mobile-ID issuer, so the mock answers 500 wherever a
-#                   certificate is needed (README, "Known gaps"). Switch it on in this file,
-#                   together with the PKI image in e2e/test-pki.yaml, when a release of the PKI
-#                   has that issuer.
+#                   profile). The default is OK_FLOW in scripts/ok-flow.sh, which is 0, and it
+#                   FAILS when switched on today: the pinned test PKI has no Mobile-ID issuer,
+#                   so the mock answers 500 wherever a certificate is needed (README, "Known
+#                   gaps"). The variable can switch the checks on for one run; it cannot switch
+#                   them off once scripts/ok-flow.sh has them on, because publishing rests on
+#                   them from then on.
+#   E2E_IMAGE       an image that exists already, as the Docker daemon knows it (name:tag or
+#                   name@sha256:…): it is installed in place of a build from the Dockerfile.
+#                   scripts/publish.sh passes the image it has pushed.
 #   E2E_KEEP=1      leave the cluster standing at the end, for a look around.
 #   E2E_CLUSTER     name of the kind cluster (default mid-e2e); an existing one is replaced.
 set -eu
 cd "$(dirname "$0")/.."
 
-E2E_OK_FLOW=${E2E_OK_FLOW:-0}
+. scripts/ok-flow.sh
+E2E_OK_FLOW=${E2E_OK_FLOW:-$OK_FLOW}
+[ "$OK_FLOW" != 1 ] || E2E_OK_FLOW=1
+E2E_IMAGE=${E2E_IMAGE:-}
 E2E_KEEP=${E2E_KEEP:-0}
 cluster=${E2E_CLUSTER:-mid-e2e}
 
@@ -180,8 +187,14 @@ for tool in docker kind kubectl helm curl jq grype; do
 done
 docker info > /dev/null || fail "no Docker daemon answers: this half of the gate cannot run here"
 
-step "build the image from the Dockerfile"
-docker build --tag "$image" .
+if [ -n "$E2E_IMAGE" ]; then
+    step "take the image $E2E_IMAGE"
+    docker image inspect "$E2E_IMAGE" > /dev/null || docker pull "$E2E_IMAGE"
+    docker tag "$E2E_IMAGE" "$image"
+else
+    step "build the image from the Dockerfile"
+    docker build --tag "$image" .
+fi
 
 step "scan the image for known vulnerabilities"
 sh scripts/image-scan.sh "docker:$image"
