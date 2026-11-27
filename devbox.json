@@ -1,10 +1,21 @@
 {
   "packages": {
-    "temurin-bin-25": "latest",
-    "gitleaks":       "latest",
-    "shellcheck":     "latest",
-    "hadolint":       "latest",
-    "actionlint":     "latest"
+    "temurin-bin-25":                       "latest",
+    "gitleaks":                             "latest",
+    "shellcheck":                           "latest",
+    "hadolint":                             "latest",
+    "actionlint":                           "latest",
+    "kubernetes-helm":                      "latest",
+    "kubernetes-helmPlugins.helm-unittest": "latest",
+    "chart-testing":                        "latest",
+    "helm-docs":                            "latest",
+    "kubeconform":                          "latest",
+    "yamllint":                             "latest",
+    "yamale":                               "latest",
+    "kind":                                 "latest",
+    "kubectl":                              "latest",
+    "jq":                                   "latest",
+    "curl":                                 "latest"
   },
   "shell": {
     "scripts": {
