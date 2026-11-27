@@ -1,0 +1,8 @@
+# A `github-archive` row is fetched at the commit in `ref`. A `file` row (the wiki pages) is fetched from an
+# address without a revision: the page as it is today arrives, `ref` only notes the wiki's head on the day of
+# pinning, and `sha256` is the pin. refs/README.md has the columns.
+id	kind	url	ref	sha256	licence	cited-as
+SK-EID_MID	github-archive	https://codeload.github.com/SK-EID/MID/tar.gz/3ecae017252e499d26c2e97754e6dab844f6785e	3ecae017252e499d26c2e97754e6dab844f6785e	f802cce632f36380d1f1be9bf0d70353fb60b4856da6bb0a4904c266a73e809c	none stated: reading copy only	MID-API
+SK-EID_MID.wiki-test-numbers	file	https://raw.githubusercontent.com/wiki/SK-EID/MID/Test-number-for-automated-testing-in-DEMO.md	02dd5e7329dff852800e962c9d5902704023c68a	956ca9137a7e3fb99740b84583aa8dd99ae3bf010c023b57ba5c0912cbf19790	none stated: reading copy only	MID-WIKI-TEST-NUMBERS
+SK-EID_MID.wiki-environment	file	https://raw.githubusercontent.com/wiki/SK-EID/MID/Environment-technical-parameters.md	02dd5e7329dff852800e962c9d5902704023c68a	f93eca884d645d72386a3ab361f383fb5f6ff1fbbd5c3c31c84c5294b8ecc86f	none stated: reading copy only	MID-WIKI-ENVIRONMENT
+SK-EID_mid-rest-java-client	github-archive	https://codeload.github.com/SK-EID/mid-rest-java-client/tar.gz/f6a4eac2b476a19623fd736c010eb98dfc627d9c	f6a4eac2b476a19623fd736c010eb98dfc627d9c	6d19778c58bc59d86c567d89aeba9482ab0fcec181f077a98ccf5b7f5016844c	MIT (LICENSE in the archive)	MID-CLIENT

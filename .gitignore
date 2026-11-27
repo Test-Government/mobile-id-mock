@@ -13,3 +13,8 @@ Thumbs.db
 
 # Devbox
 .devbox/
+
+# Reading copies of SK's documentation (./gradlew fetchRefs): never committed, see refs/README.md
+/refs/*
+!/refs/README.md
+!/refs/SOURCES.tsv

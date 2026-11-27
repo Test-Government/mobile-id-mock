@@ -89,3 +89,6 @@ tasks.shadowJar {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
     mergeServiceFiles()
 }
+
+// fetchRefs (reading copies of SK's documentation under refs/) is in its own script: it is no part of the build.
+apply(from = "gradle/refs.gradle.kts")

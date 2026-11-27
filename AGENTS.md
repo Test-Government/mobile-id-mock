@@ -46,7 +46,7 @@ make a build pass.
   workflow or when a person decides to run it, never because an agent did. DEMO is shared with
   everyone who integrates Mobile-ID.
 - **A change of behaviour cites its source**: the name of the fixture that holds DEMO's answer, or
-  the section of SK's document that describes it. Without either, the behaviour is the mock's own
+  the section of SK's document that describes it, as `MID-API §n`. Without either, the behaviour is the mock's own
   choice and gets a line under "Known differences" in `README.md` in the same change.
 - **A fixture is what DEMO answered.** Only the harvest (`demoSync -Pmode=harvest`) writes one.
 - **Nothing of SK's test users outside `demo/Persona`**, the list the harvest's cases draw on: no
@@ -58,6 +58,13 @@ make a build pass.
 - **Files say what is true now.** History goes in the commit message. `README.md` changes in the
   same commit as the behaviour it describes.
 - A person pushes changes under `.github/workflows/`, merges and tags.
+
+## `refs/`: SK's documentation
+
+SK's API document, the wiki pages with its test numbers and environment, and the source of its
+client can be had locally for reading: `./gradlew fetchRefs` downloads what `refs/SOURCES.tsv`
+pins into `refs/`, which git ignores. It is SK's material: never commit it, never copy it into a
+file here, cite it (`refs/README.md` says how). The build does not need it.
 
 ## Where a thing goes
 
