@@ -28,6 +28,9 @@ step actionlint .github/workflows/*.yml
 # What actionlint does not look for: actions that are not pinned by commit, tokens with more
 # rights than a job needs, text of an event pasted into a script. Offline: it reads the files only.
 step zizmor --offline .github/workflows
+# renovate.json: every option exists and has a value it takes. It does not show what Renovate
+# will do with the repository; only its first run does.
+step renovate-config-validator --strict
 # The Helm chart: lint, render, validate, unit tests and its agreement with the mock, in a script
 # of its own because it loops over Kubernetes versions and values files.
 step sh scripts/chart.sh

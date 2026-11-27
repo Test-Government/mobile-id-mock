@@ -1,0 +1,128 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to be set up on GitHub.",
+    "Every update is a pull request that runs ci and e2e. A lane only decides who merges: GitHub, once both required checks are green (automerge), or a person.",
+    "Rules further down win over rules further up."
+  ],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
+  ],
+  "timezone": "Europe/Tallinn",
+  "minimumReleaseAge": "7 days",
+  "separateMinorPatch": true,
+  "platformAutomerge": true,
+  "automergeType": "pr",
+  "rebaseWhen": "behind-base-branch",
+  "prHourlyLimit": 2,
+  "prConcurrentLimit": 4,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "build",
+  "semanticCommitScope": null,
+  "labels": ["dependencies"],
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "kubernetes": {
+    "managerFilePatterns": ["/^e2e/test-pki\\.yaml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The node image of the e2e kind cluster, by tag and digest.",
+      "managerFilePatterns": ["/^e2e/kind-cluster\\.yaml$/"],
+      "matchStrings": [
+        "image: (?<depName>kindest/node):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge: a new digest of a pinned tag, and the first pinning of a reference.",
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "automerge": true
+    },
+    {
+      "description": "Automerge: patch updates of libraries, of the Gradle wrapper and of the base images in the Dockerfile.",
+      "matchManagers": ["gradle", "gradle-wrapper", "dockerfile"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "description": "Automerge: minor updates of what only builds and tests: the test libraries by name (the Gradle manager does not tell a test dependency from a runtime one), Gradle plugins, the Gradle wrapper, the kind node image.",
+      "matchPackageNames": [
+        "org.spockframework:spock-core",
+        "org.apache.groovy:groovy",
+        "io.rest-assured:rest-assured",
+        "commons-codec:commons-codec",
+        "org.bouncycastle:bcpkix-jdk18on"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchManagers": ["gradle"],
+      "matchDepTypes": ["plugin"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchManagers": ["gradle-wrapper"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "matchDepNames": ["kindest/node"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "Review: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
+      "matchPackageNames": [
+        "io.javalin:javalin",
+        "io.javalin.community.openapi:javalin-openapi-plugin",
+        "io.javalin.community.openapi:javalin-swagger-plugin",
+        "io.javalin.community.openapi:openapi-annotation-processor"
+      ],
+      "groupName": "javalin"
+    },
+    {
+      "description": "Review: actions. A file under .github/workflows is pushed by a person, so nothing there merges by itself, a digest included.",
+      "matchManagers": ["github-actions"],
+      "semanticCommitType": "ci",
+      "automerge": false
+    },
+    {
+      "description": "Review: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
+      "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
+      "addLabels": ["test-pki"],
+      "automerge": false
+    },
+    {
+      "description": "Off: e2e/values.yaml names the image scripts/e2e.sh builds itself; there is nothing to look up.",
+      "matchFileNames": ["e2e/values.yaml"],
+      "enabled": false
+    },
+    {
+      "description": "Review: a major update is labelled and never merges by itself.",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "Review: SK's client, in a group of its own, never merges by itself and does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
+      "matchPackageNames": ["ee.sk.mid:mid-rest-java-client"],
+      "groupName": "sk-client",
+      "addLabels": ["sk-client"],
+      "separateMinorPatch": false,
+      "minimumReleaseAge": null,
+      "automerge": false
+    }
+  ]
+}
