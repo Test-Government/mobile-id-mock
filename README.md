@@ -389,7 +389,10 @@ The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever
 It sends one request at a time, half a second apart, and refuses to send more than the worst case of
 the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice 72).
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
-not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
+not answer, or answers 5xx, aborts the run without a verdict. The report is
+`build/reports/demo-sync.txt`. Beside it, `demo-sync.json` says the same for a program: its
+`outcome` is `match`, `drift` or `no-verdict` (and `harvested` or `refused` for a harvest). The
+task's exit code cannot tell them apart: a run without a verdict ends like one that matched.
 
 ## Working on the mock
 

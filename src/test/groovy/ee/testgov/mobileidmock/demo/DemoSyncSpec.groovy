@@ -17,7 +17,8 @@ import java.time.LocalDate
  * reduced to placeholders and facts, so that no test number, certificate or signature is written; the
  * reduced answers are checked for that before any file is touched ({@link Fixtures#writeAll}).
  * Requests go out one at a time, half a second apart, and never more than the budget below; a service
- * that does not answer aborts the run without a verdict.
+ * that does not answer aborts the run without a verdict. Every run leaves a report for a person and a
+ * result for a program under {@code build/reports} ({@link SyncOutcome}).
  */
 @Requires({ System.getProperty("demo.mode") })
 class DemoSyncSpec extends Specification {
@@ -26,7 +27,7 @@ class DemoSyncSpec extends Specification {
     /** No run sends more than this, whatever the case list grows to. */
     static final int HARD_BUDGET = 130
     static final Path VERSION_RESOURCE = Path.of("src", "main", "resources", "demo-version.txt")
-    static final Path REPORT = Path.of("build", "reports", "demo-sync.txt")
+    static final Path REPORTS = Path.of("build", "reports")
 
     def "DEMO answers as the fixtures say"() {
         given:
@@ -37,6 +38,7 @@ class DemoSyncSpec extends Specification {
         int budget = cases.sum { it.maxRequests() } as int
         assert budget <= HARD_BUDGET
         def runner = new CaseRunner(DEMO, budget, 500)
+        String scope = SyncOutcome.scope(harvest, System.getProperty("demo.scope"), only)
         def report = ["demoSync ${harvest ? 'harvest' : 'check'} (${full ? 'full' : 'core'}), ${cases.size()} cases, at most ${budget} requests"]
 
         when:
@@ -45,19 +47,20 @@ class DemoSyncSpec extends Specification {
             cases.each { answers[it.name] = runner.run(it, it.persona.onDemo) }
         } catch (CaseRunner.Unavailable e) {
             report << "DEMO unavailable after ${runner.used} requests: ${e.message}".toString()
-            write(report)
+            write(SyncOutcome.NO_VERDICT, harvest, scope, runner.used, null, [], report)
             throw new TestAbortedException("DEMO unavailable, no verdict: ${e.message}")
         }
         String version = (answers.version[0].response.body as String).strip()
         report << "${runner.used} requests sent; DEMO is ${version}".toString()
 
         List<String> drift = []
+        List<String> driftedCases = []
         if (harvest) {
             try {
                 Fixtures.writeAll(answers, LocalDate.now().toString(), version, runner.persons)
             } catch (Hygiene.Refused e) {
                 report << "HARVEST REFUSED: ${e.message}".toString()
-                write(report)
+                write(SyncOutcome.REFUSED, harvest, scope, runner.used, version, [], report)
                 throw e
             }
             Files.writeString(VERSION_RESOURCE, version + "\n")
@@ -70,29 +73,33 @@ class DemoSyncSpec extends Specification {
             cases.findAll { !it.measurement }.each { demoCase ->
                 if (!Fixtures.exists(demoCase.name)) {
                     drift << "${demoCase.name}: no fixture, harvest it".toString()
+                    driftedCases << demoCase.name
                     return
                 }
                 def differences = Comparison.differences(Fixtures.read(demoCase.name), answers[demoCase.name], true)
                 if (differences) {
                     drift << "${demoCase.name}:\n    ${differences.join('\n    ')}".toString()
+                    driftedCases << demoCase.name
                 }
             }
         }
         cases.findAll { it.signed }.each {
             if (answers[it.name].last().facts?.signature?.scheme == Crypto.NONE) {
                 drift << "${it.name}: the signature does not verify against the certificate".toString()
+                driftedCases << it.name
             }
         }
         report.addAll(drift.empty ? ["no drift"] : ["DRIFT in ${drift.size()} cases:".toString()] + drift)
-        write(report)
+        write(harvest && drift.empty ? SyncOutcome.HARVESTED : SyncOutcome.ofCheck(driftedCases), harvest, scope,
+                runner.used, version, driftedCases.unique(), report)
 
         then:
         drift.empty
     }
 
-    private static void write(List<String> report) {
-        Files.createDirectories(REPORT.parent)
-        Files.writeString(REPORT, report.join("\n") + "\n")
+    private static void write(String outcome, boolean harvest, String scope, int requests, String version,
+                              Collection<String> driftedCases, List<String> report) {
+        SyncOutcome.write(REPORTS, outcome, harvest, scope, requests, version, driftedCases, report)
         println report.join("\n")
     }
 }
