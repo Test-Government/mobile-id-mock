@@ -1,0 +1,11 @@
+# Behind a registry mirror: the image under the mirror's path, pinned by digest, pulled with a
+# secret. Nothing else changes, and the `helm test` pod follows. Not a deployment profile; the
+# names and the digest are placeholders.
+image:
+  repository: registry.example.invalid/proxy/test-government/mobile-id-mock
+  tag: v9.9.9
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullSecrets:
+    - name: mirror-pull
+pki:
+  baseUrl: http://eid-test-pki.example.invalid:8082

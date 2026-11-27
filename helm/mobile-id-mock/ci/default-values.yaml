@@ -1,0 +1,4 @@
+# The chart's defaults and the one value that has none. Not a deployment profile: the files in
+# this directory are what the gates render (scripts/chart.sh, chart-testing).
+pki:
+  baseUrl: http://eid-test-pki.example.invalid:8082

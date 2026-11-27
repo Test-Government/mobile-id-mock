@@ -1,0 +1,49 @@
+mobile-id-mock {{ .Chart.AppVersion }} runs as {{ include "mobile-id-mock.image" . }}
+
+A relying party in the cluster is configured with this Mobile-ID address:
+
+  http://{{ include "mobile-id-mock.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/mid-api
+{{- if eq .Values.service.type "NodePort" }}
+
+From outside the cluster it is http://<address of a node>:<node port>/mid-api, the node port being
+{{- if .Values.service.nodePort }} {{ .Values.service.nodePort }}.
+{{- else }}
+
+  kubectl get service {{ include "mobile-id-mock.fullname" . }} --namespace {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}'
+{{- end }}
+{{- else if eq .Values.service.type "LoadBalancer" }}
+
+From outside the cluster it is the address the load balancer was given:
+
+  kubectl get service {{ include "mobile-id-mock.fullname" . }} --namespace {{ .Release.Namespace }}
+{{- else }}
+
+From a workstation:
+
+  kubectl port-forward service/{{ include "mobile-id-mock.fullname" . }} --namespace {{ .Release.Namespace }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+Certificates and keys come from the test PKI at {{ include "mobile-id-mock.pkiBaseUrl" . }} (CA {{ .Values.pki.ca }}).
+The mock keeps a certificate for as long as it runs: restart it whenever that PKI was restarted.
+
+  kubectl rollout restart deployment/{{ include "mobile-id-mock.fullname" . }} --namespace {{ .Release.Namespace }}
+{{- if .Values.tests.enabled }}
+
+Check the installation:
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+{{- end }}
+{{- if and (hasSuffix "-SNAPSHOT" .Chart.AppVersion) (not .Values.image.tag) (not .Values.image.digest) }}
+
+WARNING: this chart is of a version between releases ({{ .Chart.AppVersion }}), and no image is
+published under {{ include "mobile-id-mock.image" . }}. Set image.tag or image.digest to an image that exists.
+{{- end }}
+{{- if not (dig "limits" "memory" "" .Values.resources) }}
+
+WARNING: resources.limits.memory is not set. The JVM then sizes its heap by the memory of the
+node, not of the pod. Set a memory limit on a shared cluster.
+{{- end }}
+{{- if eq (int .Values.replicaCount) 0 }}
+
+WARNING: replicaCount is 0: no pod runs and the Service answers nobody.
+{{- end }}

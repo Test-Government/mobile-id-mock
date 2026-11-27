@@ -1,0 +1,5 @@
+# Whole numbers large enough to be printed with an exponent when a template is careless.
+pki:
+  timeoutMs: 120000000
+config:
+  COMPLETION_DELAY_MS: 3600000

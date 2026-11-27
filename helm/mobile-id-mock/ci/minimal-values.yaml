@@ -1,0 +1,23 @@
+# Everything optional off or removed. Not a deployment profile.
+pki:
+  baseUrl: http://eid-test-pki.example.invalid:8082
+config:
+  RP_UUID: null
+  RP_NAME: null
+  COMPLETION_DELAY_MS: null
+  SESSION_TTL_MINUTES: null
+replicaCount: 0
+serviceAccount:
+  create: false
+probes:
+  startup:
+    enabled: false
+  readiness:
+    enabled: false
+  liveness:
+    enabled: false
+security:
+  runAsUser: null
+  runAsGroup: null
+tests:
+  enabled: false

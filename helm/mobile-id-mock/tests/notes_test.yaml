@@ -1,0 +1,110 @@
+suite: install notes
+templates:
+  - templates/NOTES.txt
+release:
+  name: mid
+  namespace: tools
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+set:
+  pki.baseUrl: http://pki.example.invalid:8082
+tests:
+  - it: prints the image, the address a relying party is configured with, the PKI and the test command
+    asserts:
+      - matchRegexRaw:
+          pattern: "mobile-id-mock 9\\.9\\.9 runs as ghcr\\.io/test-government/mobile-id-mock:v9\\.9\\.9\n"
+      - matchRegexRaw:
+          pattern: "http://mid-mobile-id-mock\\.tools\\.svc:8080/mid-api\n"
+      - matchRegexRaw:
+          pattern: "test PKI at http://pki\\.example\\.invalid:8082 \\(CA community-eidq2021e\\)"
+      - matchRegexRaw:
+          pattern: "restart it whenever that PKI was restarted"
+      - matchRegexRaw:
+          pattern: "kubectl rollout restart deployment/mid-mobile-id-mock --namespace tools"
+      - matchRegexRaw:
+          pattern: "helm test mid --namespace tools"
+      - matchRegexRaw:
+          pattern: "kubectl port-forward service/mid-mobile-id-mock --namespace tools 8080:8080"
+
+  - it: has no warning about the image for a released version
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "no image is\npublished"
+
+  - it: warns that a version between releases has no published image
+    chart:
+      version: 9.9.9-SNAPSHOT
+      appVersion: 9.9.9-SNAPSHOT
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: this chart is of a version between releases \\(9\\.9\\.9-SNAPSHOT\\)"
+
+  - it: does not warn about a version between releases when the image is named
+    chart:
+      version: 9.9.9-SNAPSHOT
+      appVersion: 9.9.9-SNAPSHOT
+    set:
+      image.tag: sha-0a1b2c3
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "between releases"
+      - matchRegexRaw:
+          pattern: "runs as ghcr\\.io/test-government/mobile-id-mock:sha-0a1b2c3\n"
+
+  - it: warns when there is no memory limit
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: resources\\.limits\\.memory is not set"
+
+  - it: does not warn when there is a memory limit
+    set:
+      resources.limits.memory: 256Mi
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "limits\\.memory is not set"
+
+  - it: warns when no pod runs
+    set:
+      replicaCount: 0
+    asserts:
+      - matchRegexRaw:
+          pattern: "WARNING: replicaCount is 0"
+
+  - it: names the fixed node port of a NodePort Service
+    set:
+      service.type: NodePort
+      service.nodePort: 30080
+    asserts:
+      - matchRegexRaw:
+          pattern: "the node port being 30080\\."
+      - notMatchRegexRaw:
+          pattern: "port-forward"
+
+  - it: says how to find a node port the cluster chose
+    set:
+      service.type: NodePort
+    asserts:
+      - matchRegexRaw:
+          pattern: "kubectl get service mid-mobile-id-mock --namespace tools -o jsonpath"
+
+  - it: points at the load balancer's address
+    set:
+      service.type: LoadBalancer
+    asserts:
+      - matchRegexRaw:
+          pattern: "the address the load balancer was given"
+
+  - it: leaves the test command out when the test pod is off
+    set:
+      tests.enabled: false
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "helm test"
+
+  - it: refuses to print notes without pki.baseUrl
+    set:
+      pki.baseUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "pki.baseUrl is required"
