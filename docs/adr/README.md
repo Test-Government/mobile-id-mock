@@ -25,3 +25,4 @@ Evidence is cited by name:
 | [0005](0005-own-choices-are-listed.md) | Where DEMO's answer is not known, the mock's choice is listed in the README | accepted 2026-11-27 |
 | [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | accepted 2026-11-27 |
 | [0007](0007-the-chart-follows-the-mock.md) | The chart runs one pod, asks for the PKI's address and names settings as the mock does | proposed 2026-11-27 |
+| [0008](0008-a-stopped-mock-finishes-its-open-requests.md) | A stopped mock finishes its open requests for a bounded time, and the chart's grace period covers it | proposed 2026-11-27 |

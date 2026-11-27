@@ -71,6 +71,7 @@ to do.
 - The heap follows the container's memory limit: the image sets
   `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`, three quarters of the limit. Set the variable to
   change that. Without a limit the JVM sizes itself by the memory of the machine.
+- The JVM is process 1 and receives the stop signal itself: see [Stopping](#stopping).
 - The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
   listens, whether or not the PKI is there: point a probe at it.
 - The image carries no labels; a publishing workflow adds them. No image is published.
@@ -182,6 +183,23 @@ A session is decided when it is created and completes `COMPLETION_DELAY_MS` late
 sleeps until that moment or until `timeoutMs` (1000 to 120000, default 10000), whichever is first:
 no polling inside, an answer at the moment of completion, one parked virtual thread per waiting poll.
 
+### Stopping
+
+On `SIGTERM` or `SIGINT` (`docker stop`, a pod that is replaced, Ctrl-C) the mock
+(`http/GracefulStop`):
+
+1. stops listening, so a new connection is refused, while open connections stay. A request that
+   arrives on one of them from then on is answered `503` with `{"error":"Service unavailable",…}`
+   and `Connection: close`, and reaches no route: a mock that is going away starts no session;
+2. waits for the open requests, at most `STOP_TIMEOUT_MS`: a status poll is answered when its
+   session completes or its `timeoutMs` runs out, as always;
+3. when that time is up, answers every poll that still waits with `RUNNING`, the answer of a
+   poll whose `timeoutMs` ran out, gives those answers 2 seconds to be written, and ends.
+
+Whoever stops the mock has to leave it `STOP_TIMEOUT_MS` and a few seconds: `docker stop
+--time 30`, and in the chart `terminationGracePeriodSeconds`, which refuses less. The sessions
+are gone with the process either way. With no request open the mock ends at once.
+
 The signature is made over the submitted hash itself, never hashed again: ECDSA with the value as
 `r || s` (64 bytes for P-256) for an EC key, PKCS#1 v1.5 over the DigestInfo for an RSA key.
 
@@ -256,6 +274,7 @@ never has a phone or identity number.
 | `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
 | `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
 | `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
+| `STOP_TIMEOUT_MS`     | `20000`                                | Time open requests get to finish when the mock is stopped |
 
 The addresses inside a certificate (issuer certificate, CRL, OCSP) are not the mock's to
 configure: they are set on the PKI. See [Three kinds of address](#three-kinds-of-address).
@@ -402,7 +421,6 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same
   address breaks status polls, and a restart ends every open session.
-- **No graceful stop.** The process ends when it is told to; an open status poll is cut.
 
 ## Known differences
 
@@ -427,6 +445,9 @@ mock's own choice. These are all of them:
 - **A request without `Content-Type: application/json`** is read as JSON all the same.
 - **A body of more than 1 MB**: 413 with `Content Too Large`.
 - **A failure inside the mock**, the PKI included: 500 with `Internal error`.
+- **A request during the stop**, on a connection that was open before it: 503 with
+  `Service unavailable` and `Connection: close` ([Stopping](#stopping)). What DEMO answers while
+  it is taken down is not known.
 - **`Connection: close`** follows a 400 and nothing else. On DEMO that is so for the answers the
   fixtures hold (200, 400, 401, 404, 405); what it does after a 413 or a 500 is not known.
 - **A path with a trailing slash** is the path without it.

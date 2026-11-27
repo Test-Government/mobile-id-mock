@@ -48,6 +48,10 @@ config:
   COMPLETION_DELAY_MS: 1000
   # -- Minutes a session is kept in memory.
   SESSION_TTL_MINUTES: 5
+  # -- Milliseconds open requests get to finish once the pod is told to stop. A status poll that
+  # still waits when they are up is answered `RUNNING`. `terminationGracePeriodSeconds` has to
+  # cover it.
+  STOP_TIMEOUT_MS: 20000
 
 # -- Further environment variables of the mock's container, as Kubernetes `env` entries
 # (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a variable of a later mock that
@@ -128,8 +132,9 @@ tmp:
   # no file; the JVM keeps a small performance-data file there.
   sizeLimit: 64Mi
 
-# -- Seconds between the stop signal and the kill. The mock does not wait for open status polls
-# when it stops, so a longer period does not save one.
+# -- Seconds between the stop signal and the kill. At least `config.STOP_TIMEOUT_MS` in seconds
+# and 5 more, or the chart refuses to render: the mock would be killed while it still answers
+# its open status polls.
 terminationGracePeriodSeconds: 30
 
 # -- Annotations of the mock's pod.

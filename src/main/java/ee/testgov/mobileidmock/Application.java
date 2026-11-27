@@ -6,7 +6,9 @@ import ee.testgov.mobileidmock.http.ApiError;
 import ee.testgov.mobileidmock.http.AuthenticationRoutes;
 import ee.testgov.mobileidmock.http.BadRequestException;
 import ee.testgov.mobileidmock.http.CertificateRoutes;
+import ee.testgov.mobileidmock.http.GracefulStop;
 import ee.testgov.mobileidmock.http.JsonBody;
+import ee.testgov.mobileidmock.http.OpenRequests;
 import ee.testgov.mobileidmock.http.RequestJson;
 import ee.testgov.mobileidmock.http.SessionStatusRoutes;
 import ee.testgov.mobileidmock.http.SignatureRoutes;
@@ -30,8 +32,11 @@ import io.javalin.openapi.OpenApiContent;
 import io.javalin.openapi.OpenApiResponse;
 import io.javalin.openapi.plugin.OpenApiPlugin;
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin;
+import org.eclipse.jetty.server.Server;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Entry point for the Mobile-ID REST mock service.
@@ -53,14 +58,20 @@ public final class Application {
     static void main() {
         MockConfig config = MockConfig.fromEnv();
         Javalin app = create(config);
+        // SIGTERM and SIGINT: stop() lets the open requests finish first (GracefulStop).
+        Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "stop"));
         app.start(config.port());
 
         log.info("mobile-id-mock listening on :{} serving MID REST under {}", config.port(), MockConfig.BASE_PATH);
         log.info("Relying party: {} ({})", config.relyingPartyName(), config.relyingPartyUuid());
         log.info("Using ee-eid-test-pki at {}, CA {}, timeout {} ms", config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout().toMillis());
+        log.info("When stopped, open requests have {} ms to finish", config.stopTimeout().toMillis());
     }
 
-    /** Builds the Javalin application without starting it, so tests can drive it on a random port. */
+    /**
+     * Builds the Javalin application without starting it, so tests can drive it on a random port.
+     * Its {@code stop()} is the graceful one: {@link GracefulStop} runs before the server stops.
+     */
     public static Javalin create(MockConfig config) {
         return create(config, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout()));
     }
@@ -70,7 +81,18 @@ public final class Application {
         SessionService sessions = new SessionService(new InMemorySessionStore(config.sessionTtl()), config,
                 new OutcomeEngine(new TestAccounts()), certificateProvider, new Signer());
 
+        OpenRequests openRequests = new OpenRequests();
+        AtomicReference<Server> jettyServer = new AtomicReference<>();
+
         return Javalin.create(cfg -> {
+            // The count of open requests stands in front of everything else the server does; the
+            // framework puts its own handler inside it.
+            cfg.jetty.modifyServer(jetty -> {
+                jetty.setHandler(openRequests);
+                jettyServer.set(jetty);
+            });
+            cfg.events.serverStopping(() -> GracefulStop.run(jettyServer.get(), openRequests, sessions, config.stopTimeout()));
+
             cfg.startup.showJavalinBanner = false;
             cfg.startup.showOldJavalinVersionWarning = false;
             cfg.concurrency.useVirtualThreads = true;

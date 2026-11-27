@@ -66,6 +66,18 @@ values_group=$(sed -n 's/^  runAsGroup: \([0-9]*\)$/\1/p' "$chart/values.yaml")
     || fail "values.yaml runs as '$values_user $values_group', the Dockerfile says USER '$image_user'"
 printf '%s\n' "$image_user"
 
+step "the grace period's guard has the mock's stop timeout"
+mock_stop=$(sed -n 's/.*DEFAULT_STOP_TIMEOUT_MS = \([0-9_]*\);.*/\1/p' src/main/java/ee/testgov/mobileidmock/config/MockConfig.java | tr -d _)
+# shellcheck disable=SC2016 # the dollar is the template's, nothing is to expand
+helper_stop=$(sed -n 's/.*\$mockDefaultStopTimeoutMs := \([0-9]*\) .*/\1/p' "$chart/templates/_helpers.tpl")
+values_stop=$(sed -n 's/^  STOP_TIMEOUT_MS: \([0-9]*\)$/\1/p' "$chart/values.yaml")
+[ -n "$mock_stop" ] || fail "no DEFAULT_STOP_TIMEOUT_MS found in MockConfig.java"
+[ "$helper_stop" = "$mock_stop" ] \
+    || fail "templates/_helpers.tpl takes the mock's stop timeout to be '$helper_stop' ms, MockConfig.java has '$mock_stop'"
+[ "$values_stop" = "$mock_stop" ] \
+    || fail "values.yaml sets STOP_TIMEOUT_MS to '$values_stop', MockConfig.java has '$mock_stop'"
+printf '%s ms\n' "$mock_stop"
+
 step "ci/ holds the gate's overlays and nothing else"
 expected=$(for v in $variants; do printf '%s\n' "$chart/ci/$v-values.yaml"; done | sort)
 found=$(find "$chart/ci" -type f ! -name ct.yaml | sort)

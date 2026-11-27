@@ -39,7 +39,7 @@ The mock is configured by environment variables, and so is the chart:
 | Values | Variables | |
 |---|---|---|
 | `pki.baseUrl`, `pki.ca`, `pki.timeoutMs` | `PKI_BASE_URL`, `PKI_CA`, `PKI_TIMEOUT_MS` | the connection to the test PKI |
-| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES` | under the variable's own name, typed by the schema |
+| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`, `STOP_TIMEOUT_MS` | under the variable's own name, typed by the schema |
 | `extraEnv` | any other | Kubernetes `env` entries, as written |
 | none | `PORT` | fixed at 8080 inside the pod; `service.port` is the port others call |
 
@@ -71,14 +71,27 @@ The mock keeps its sessions in the memory of the process. This decides three thi
   without a lost request needs sessions kept outside the pod, which the mock does not have.
   Roll the mock between test runs, not during one.
 
-The mock does not wait for open status polls when it is stopped, so
-`terminationGracePeriodSeconds` is the cluster's usual 30 seconds and not the length of the
-longest poll.
-
 The mock also keeps each certificate for as long as it runs, and the PKI forgets the
 certificates it issued when it restarts. **Restart the mock after the PKI**
 (`kubectl rollout restart deployment/<name>`), or it serves certificates the PKI's OCSP
 responder does not know.
+
+## Stopping
+
+When the pod is told to stop, the mock stops listening, answers a request that still arrives on
+an open connection with 503, and lets its open requests finish. A status poll is answered when its session completes, as always. After `config.STOP_TIMEOUT_MS`
+(20 seconds) every poll that still waits is answered `RUNNING`, the answer of a poll whose
+`timeoutMs` ran out, and the mock ends. The sessions end with it: a caller that polls again
+gets 503 or finds nobody, and after the next pod is ready an unknown session.
+
+- `terminationGracePeriodSeconds` (30) has to be the stop timeout in seconds and 5 more: 2 for
+  the last answers to be written and the rest for the JVM to end. The chart refuses to render a
+  shorter one, because the kubelet would kill the mock in the middle of an answer.
+- A poll can wait for up to 120 seconds (`timeoutMs`), but only for a session that takes that
+  long: raise both values when `config.COMPLETION_DELAY_MS` is raised beyond the stop timeout
+  and open polls are to end by themselves.
+- There is no pause before the stop (no `preStop` hook). A pause lets other pods take the
+  traffic over, and this chart runs one pod and stops it before the next starts.
 
 ## Security
 
@@ -137,6 +150,7 @@ keys, also under `image`, `pki`, `config`, `service`, `serviceAccount`, `probes`
 | config.RP_NAME | string | `"DEMO"` | The relying party name the mock accepts, in any letter case. |
 | config.RP_UUID | string | `"00000000-0000-0000-0000-000000000000"` | The relying party UUID the mock accepts, compared case-sensitively. |
 | config.SESSION_TTL_MINUTES | int | `5` | Minutes a session is kept in memory. |
+| config.STOP_TIMEOUT_MS | int | `20000` | Milliseconds open requests get to finish once the pod is told to stop. A status poll that still waits when they are up is answered `RUNNING`. `terminationGracePeriodSeconds` has to cover it. |
 | extraEnv | list | `[]` | Further environment variables of the mock's container, as Kubernetes `env` entries (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a variable of a later mock that the chart does not know yet. A name the chart sets itself is refused. |
 | extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
 | extraVolumes | list | `[]` | Extra volumes of the mock's pod. |
@@ -178,7 +192,7 @@ keys, also under `image`, `pki`, `config`, `service`, `serviceAccount`, `probes`
 | serviceAccount.annotations | object | `{}` | Annotations of the created ServiceAccount. |
 | serviceAccount.create | bool | `true` | Create a ServiceAccount for the pod. It has no role and its token is not mounted. |
 | serviceAccount.name | string | `""` | Name of the ServiceAccount. Empty: the chart's full name when `create` is true, else `default`. |
-| terminationGracePeriodSeconds | int | `30` | Seconds between the stop signal and the kill. The mock does not wait for open status polls when it stops, so a longer period does not save one. |
+| terminationGracePeriodSeconds | int | `30` | Seconds between the stop signal and the kill. At least `config.STOP_TIMEOUT_MS` in seconds and 5 more, or the chart refuses to render: the mock would be killed while it still answers its open status polls. |
 | tests.enabled | bool | `true` | Render the `helm test` pod: it calls `/health` and `/mid-api/version` through the Service. It exists only while `helm test` runs. |
 | tests.image.digest | string | `""` | Digest of that image. |
 | tests.image.repository | string | `""` | Image of the `helm test` pod; it must contain `wget`. Empty: the mock's own image reference, whole, so that a mirror needs no second image. |
@@ -217,7 +231,9 @@ pod (`devbox run e2e`; it needs Docker).
   image's base has it, not because the mock needs it.
 - **No resource defaults**, see [Memory](#memory). The JVM is not told to exit on an
   `OutOfMemoryError`; the liveness probe is what restarts a mock that stopped answering.
-- **No graceful stop**: a status poll that is open when the pod stops is cut.
+- **The stop was not watched on a cluster.** The mock's tests show that it finishes its open
+  requests when it is stopped ([Stopping](#stopping)); that the kubelet's signal reaches the JVM
+  in the pod has not been shown.
 - **No metrics**: the mock has no metrics endpoint, so the chart has no ServiceMonitor, rule or
   dashboard.
 - **No Ingress, NetworkPolicy, TLS, authentication or persistence.** The mock's only outgoing

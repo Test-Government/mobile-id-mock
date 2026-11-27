@@ -6,6 +6,7 @@ config:
   RP_NAME: null
   COMPLETION_DELAY_MS: null
   SESSION_TTL_MINUTES: null
+  STOP_TIMEOUT_MS: null
 replicaCount: 0
 serviceAccount:
   create: false

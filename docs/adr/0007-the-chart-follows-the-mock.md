@@ -47,9 +47,8 @@ chart for it can promise, and each has an obvious, wrong way out.
   as a property of the mock. Sessions kept outside the process would lift it, and are a change
   of the mock, not of the chart.
 - No PodDisruptionBudget and no autoscaling: both are about more than one pod.
-- `terminationGracePeriodSeconds` stays at the cluster's usual value. The mock does not wait for
-  open polls when it is stopped, so a period as long as the longest poll would only delay the
-  stop.
+- `terminationGracePeriodSeconds` follows from how the mock stops:
+  [0008](0008-a-stopped-mock-finishes-its-open-requests.md).
 - The chart cannot be installed with its defaults alone. `ci/default-values.yaml` therefore
   holds that one value, and the gate checks that the defaults alone are refused.
 - A variable added to the mock is usable at once through `extraEnv`. Giving it a key under
@@ -73,7 +72,6 @@ chart for it can promise, and each has an obvious, wrong way out.
 - Chart and mock agree on the variables and their defaults, on the version and on the user:
   `scripts/chart.sh`, "the chart's environment is the mock's", "version and appVersion are the
   mock's version", "the default user is the image's".
-- The mock registers nothing that runs at shutdown: `Application.main`.
 - A session is unknown to a pod that did not create it, on a cluster: `scripts/e2e.sh`, "helm
   upgrade, then helm rollback", which has not run.
 - The whole list the chart is held to: `helm/mobile-id-mock/CRITERIA.md`.

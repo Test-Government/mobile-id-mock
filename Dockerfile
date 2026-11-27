@@ -24,4 +24,6 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
 USER 65532:65532
 WORKDIR /tmp
 EXPOSE 8080
+# The JVM is process 1 and gets the stop signal itself: the mock then finishes its open requests
+# (STOP_TIMEOUT_MS).
 ENTRYPOINT ["java", "-jar", "/app/mobile-id-mock.jar"]

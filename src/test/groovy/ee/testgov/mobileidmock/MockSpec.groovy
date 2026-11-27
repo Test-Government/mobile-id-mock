@@ -14,7 +14,7 @@ import java.time.Duration
 
 /**
  * Base spec: boots the mock on a random port with rest-assured helpers. {@code startMock} takes
- * optional {@code certs} and {@code delay}; the default cert provider throws (fine for flows that
+ * optional {@code certs}, {@code delay} and {@code stopTimeout}; the default cert provider throws (fine for flows that
  * never fetch a certificate).
  */
 abstract class MockSpec extends Specification {
@@ -35,8 +35,9 @@ abstract class MockSpec extends Specification {
     protected void startMock(Map opts = [:]) {
         CertificateProvider certs = (opts.certs ?: noCerts()) as CertificateProvider
         Duration delay = (opts.delay ?: Duration.ZERO) as Duration
+        Duration stopTimeout = (opts.stopTimeout ?: Duration.ofSeconds(5)) as Duration
         def config = new MockConfig(0, "http://eid-test-pki:8082", "community-eidq2021e", Duration.ofSeconds(2),
-                MockConfig.DEMO_RP_UUID, MockConfig.DEMO_RP_NAME, delay, Duration.ofMinutes(5))
+                MockConfig.DEMO_RP_UUID, MockConfig.DEMO_RP_NAME, delay, Duration.ofMinutes(5), stopTimeout)
         app = Application.create(config, certs)
         app.start(0)
         port = app.port()
