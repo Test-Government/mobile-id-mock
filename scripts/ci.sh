@@ -20,6 +20,9 @@ step hadolint Dockerfile
 # has a form and dates, and those can be checked here.
 step sh scripts/image-scan.sh --check
 step actionlint .github/workflows/*.yml
+# What actionlint does not look for: actions that are not pinned by commit, tokens with more
+# rights than a job needs, text of an event pasted into a script. Offline: it reads the files only.
+step zizmor --offline .github/workflows
 # The Helm chart: lint, render, validate, unit tests and its agreement with the mock, in a script
 # of its own because it loops over Kubernetes versions and values files.
 step sh scripts/chart.sh

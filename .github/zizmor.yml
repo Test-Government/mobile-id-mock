@@ -1,0 +1,11 @@
+# zizmor (devbox run ci) audits the workflows. One finding is accepted by rule:
+#
+# The organisation's shared job is called at @main, as the organisation's caller template has
+# it: a change of that job reaches every repository at once, which is what it is for. Its own
+# actions are pinned by commit there. Everything else is pinned by commit here.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "Test-Government/*": ref-pin
+        "*": hash-pin
