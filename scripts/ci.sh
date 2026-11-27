@@ -11,6 +11,7 @@ step() {
 
 step gitleaks git --redact --no-banner .
 step shellcheck scripts/*.sh
+step hadolint Dockerfile
 step ./gradlew build
 # The build rewrites docs/openapi.json from the annotations; the committed copy has to be that text.
 step git diff --exit-code -- docs/openapi.json

@@ -2,7 +2,8 @@
   "packages": {
     "temurin-bin-25": "latest",
     "gitleaks":       "latest",
-    "shellcheck":     "latest"
+    "shellcheck":     "latest",
+    "hadolint":       "latest"
   },
   "shell": {
     "scripts": {

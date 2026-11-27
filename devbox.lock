@@ -53,6 +53,54 @@
         }
       }
     },
+    "hadolint@latest": {
+      "last_modified": "2026-11-22T18:15:35Z",
+      "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356#hadolint",
+      "source": "devbox-search",
+      "version": "2.14.0",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/mmjqz9iwqbvi237sjyvrqdz3jjsna3sw-hadolint-2.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/mmjqz9iwqbvi237sjyvrqdz3jjsna3sw-hadolint-2.14.0"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/020vwq6vymqgdpimmc1k8bm03am3dx8c-hadolint-2.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/020vwq6vymqgdpimmc1k8bm03am3dx8c-hadolint-2.14.0"
+        },
+        "x86_64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/yhsx11swls4qs6pxcvvhccjxa1p7zvyl-hadolint-2.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/yhsx11swls4qs6pxcvvhccjxa1p7zvyl-hadolint-2.14.0"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/mz1931j6shx462p1g3kr9p6q04l3gmnr-hadolint-2.14.0",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/mz1931j6shx462p1g3kr9p6q04l3gmnr-hadolint-2.14.0"
+        }
+      }
+    },
     "shellcheck@latest": {
       "last_modified": "2026-11-22T18:15:35Z",
       "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356#shellcheck",

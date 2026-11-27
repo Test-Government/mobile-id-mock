@@ -46,6 +46,25 @@ curl localhost:8080/health   # {"status":"ok"}
 java -jar build/libs/mobile-id-mock-*-all.jar
 ```
 
+### Container image
+
+`Dockerfile` builds the image in two stages: the jar on a JDK 25, then a JRE 25 that holds the jar
+and nothing else of the build. The base images are pinned by tag and digest.
+
+```bash
+docker build -t mobile-id-mock:local .
+docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
+```
+
+- The process is the JVM, as user 65532 (not root), listening on 8080 (`PORT`). No shell takes part.
+- The root file system may be read-only. The mock writes no file; the JVM needs a writable `/tmp`.
+- The heap follows the container's memory limit: the image sets
+  `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`, three quarters of the limit. Set the variable to
+  change that. Without a limit the JVM sizes itself by the memory of the machine.
+- The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
+  listens, whether or not the PKI is there: point a probe at it.
+- The image carries no labels; a publishing workflow adds them. No image is published.
+
 ## API
 
 Under `/mid-api`, as on DEMO:
@@ -266,7 +285,8 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No Dockerfile, no CI, no scheduled `demoSync`.** A drift is reported by one failing run: nothing
+- **No published image, no CI, no scheduled `demoSync`.** The gate lints the `Dockerfile`; nothing
+  builds an image from it or runs one. A drift of DEMO is reported by one failing run: nothing
   tells a drift from one odd answer of a shared service.
 
 ## Known differences
