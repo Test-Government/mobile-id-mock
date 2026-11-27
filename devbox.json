@@ -19,7 +19,8 @@
   },
   "shell": {
     "scripts": {
-      "ci": ["sh scripts/ci.sh"]
+      "ci":  ["sh scripts/ci.sh"],
+      "e2e": ["sh scripts/e2e.sh"]
     }
   }
 }

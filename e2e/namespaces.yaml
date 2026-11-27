@@ -1,0 +1,23 @@
+# The two namespaces of scripts/e2e.sh.
+#
+# The mock's namespace enforces the Pod Security "restricted" profile: the chart has to install
+# there without a refusal and without a warning.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mid
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+---
+# The test PKI runs as root and writes to its own file system, so its namespace cannot enforce
+# "restricted". That is the PKI image's property and stays out of the mock's chart.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pki
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
