@@ -42,6 +42,7 @@ How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 ```bash
 devbox run ci                # the gate: the checks of scripts/ci.sh, ./gradlew build and the chart's among them
 devbox run e2e               # the cluster half (scripts/e2e.sh): needs Docker, see "On Kubernetes"
+                             # what runs when, and what is published: docs/pipeline.md
 ./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
 ./gradlew run                # serve on :8080
 curl localhost:8080/health   # {"status":"ok"}
@@ -77,7 +78,9 @@ to do.
 - The JVM is process 1 and receives the stop signal itself: see [Stopping](#stopping).
 - The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
   listens, whether or not the PKI is there: point a probe at it.
-- The image carries no labels; a publishing workflow adds them. No image is published.
+- A build from the `Dockerfile` carries no labels; the publishing workflow adds them
+  (`org.opencontainers.image.*`: source, revision, version, created). No image is published:
+  see [Publishing is closed](#publishing-is-closed).
 
 ## Run with the test PKI
 
@@ -164,9 +167,52 @@ installs the chart into a namespace that enforces the Pod Security "restricted" 
 failure account, request validation, an upgrade and a rollback, and the PKI stopped. **It has
 not run anywhere**: it needs a Docker daemon, and the first run is the pull request's.
 
-Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind
-`E2E_OK_FLOW=1`, which is off: they cannot pass until the test PKI has a Mobile-ID issuer
-([Known gaps](#known-gaps)).
+Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind `OK_FLOW` in
+[`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 0: they cannot pass until the test PKI has
+a Mobile-ID issuer ([Known gaps](#known-gaps)).
+
+## Pipeline and releases
+
+[`docs/pipeline.md`](docs/pipeline.md) tells the whole of it: what each check proves, the weekly
+comparison with DEMO and the gate it puts before publishing, what a green run on `main`
+entitles somebody to roll out, how a dependency update travels from Renovate's pull request to
+a release, what stays manual, and what has not happened even once.
+[`docs/releasing.md`](docs/releasing.md) has the versions and how an owner releases.
+
+In short, once publishing is open: every commit of `main` that passes `ci`, `e2e` and the DEMO
+gate is published as a candidate, image
+`ghcr.io/test-government/mobile-id-mock:sha-<short commit>` and a chart
+`x.y.z-dev.…` at `oci://ghcr.io/test-government/charts/mobile-id-mock` that runs it by digest.
+An owner's tag `vx.y.z` gives that same digest the tag `vx.y.z`, without a build, and publishes
+chart `x.y.z`. There is no `latest`. Nothing is signed.
+
+### Publishing is closed
+
+**No image and no chart is published, and none will be until this changes.** The rule of this
+mock is that nothing is published unless API, signing and certificates are shown to match SK's
+DEMO. The certificate third cannot be shown: the test PKI does not issue Mobile-ID certificates,
+so no check can run an `OK` flow of the deployed mock or look at the certificate behind it.
+
+The pipeline is complete and closed by one line, `OK_FLOW=0` in
+[`scripts/ok-flow.sh`](scripts/ok-flow.sh). With it, `scripts/e2e.sh` leaves the `OK` flows
+out, a push to `main` ends green having published nothing, and a release tag fails.
+
+To open it, all of this has to be true:
+
+1. [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) has a release with a
+   Mobile-ID issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile.
+2. `docker-compose.yml` and `e2e/test-pki.yaml` pin that release, by tag and digest.
+3. One pull request sets `OK_FLOW=1`, and its own `e2e` check passes: `OK` flows for signing
+   and authentication, the certificate under the PKI's CA and root, OCSP `good`, and the
+   profile of a PKI leaf equal to DEMO's (`CertificateProfileSpec`, run and not skipped).
+4. The scheduled DEMO check has a `match` for the fixtures of that commit that is at most
+   8 days old, and no `sk-drift` issue is open. That gate is separate from the switch and stays
+   in force afterwards.
+5. On GitHub, by an owner: `ci / ci` and `e2e / ci` are required checks of `main`; after the
+   first push, the two packages on ghcr.io are public.
+
+From that pull request on the `OK` flows are part of every `e2e` run and cannot be switched off
+from outside the file.
 
 ## API
 
@@ -408,6 +454,8 @@ task's exit code cannot tell them apart: a run without a verdict ends like one t
 
 - [`AGENTS.md`](AGENTS.md): the rules a change has to keep, for people and agents alike.
 - [`docs/adr/`](docs/adr/README.md): the decisions behind the design, one file each.
+- [`docs/pipeline.md`](docs/pipeline.md) and [`docs/releasing.md`](docs/releasing.md): the
+  checks, publishing, dependency updates, versions.
 - [`refs/`](refs/README.md): how to get SK's documentation next to the code for reading
   (`./gradlew fetchRefs`), and why none of it is committed.
 
@@ -429,8 +477,13 @@ task's exit code cannot tell them apart: a run without a verdict ends like one t
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image or chart.** `devbox run ci` lints the `Dockerfile` and renders the chart;
-  it builds no image and has no cluster.
+- **No published image or chart**: [Publishing is closed](#publishing-is-closed). `devbox run ci`
+  lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
+- **The pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) only
+  `devbox run ci` has: no workflow, no image build, no scan, no publish, no Renovate run. The
+  list is at the end of that page.
+- **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
+  attestation.
 - **The scheduled DEMO check has not run.** The workflow and its scripts are written and tested
   against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
   whether DEMO answers one. One differing run counts as drift: nothing but the person who reads

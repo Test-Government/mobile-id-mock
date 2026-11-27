@@ -15,9 +15,12 @@ Licence: MIT, the licence of the repository this chart is part of.
   does not deploy that PKI. Run it first and give the chart the address of its management API
   (port 8082) as `pki.baseUrl`. The value is required and has no default: the chart cannot know
   the Service's name, and a wrong guess would show only when the first `OK` flow answers 500.
-- **An image.** The default is `ghcr.io/test-government/mobile-id-mock:v<appVersion>`. No image
-  is published yet, and a chart of a version that ends in `-SNAPSHOT` never has one: name an
-  image of your own with `image.repository`, `image.tag` and, better, `image.digest`.
+- **An image.** A chart pulled from the registry runs the image it was published with, by
+  digest. A chart from a checkout defaults to
+  `ghcr.io/test-government/mobile-id-mock:v<appVersion>`, and a version that ends in `-SNAPSHOT`
+  never has an image: name one with `image.repository`, `image.tag` and, better,
+  `image.digest`. No image and no chart is published yet (the repository's README, "Publishing
+  is closed").
 - **A PKI that issues Mobile-ID certificates** for an `OK` flow. The repository's README says
   under "Run with the test PKI" what works without one.
 
@@ -133,11 +136,17 @@ image:
 
 - The chart has no version of its own: `version` and `appVersion` are the mock's version and
   change in the commit that changes the mock's. Chart `x.y.z` runs image `vx.y.z`.
-- Between releases the version ends in `-SNAPSHOT`. No image has such a tag: name the image.
+- Between releases the version in the repository ends in `-SNAPSHOT`. No image has such a tag:
+  name the image.
+- A build of `main` is published as chart `x.y.z-dev.<commit time>.g<commit>`, below `x.y.z` by
+  SemVer, with image `sha-<commit>` and its digest as the defaults. `helm` shows such versions
+  with `--devel` or an exact `--version`.
+- A published chart, release or not, has its image's digest as the default of `image.digest`.
 - The values are a contract. A key that is renamed or removed is named in the notes of the
   release that does it.
-- Nothing is published yet: neither the image nor the chart. The chart is installed from a
-  checkout of the repository.
+- Nothing is published yet, neither the image nor the chart: publishing is closed (the
+  repository's README, "Publishing is closed"). The chart is installed from a checkout of the
+  repository.
 
 ## Values
 
@@ -169,8 +178,10 @@ pod (`devbox run e2e`; it needs Docker).
 
 - **One pod, sessions in memory**: see [One pod](#one-pod). No rollout without lost requests,
   no PodDisruptionBudget, no autoscaling.
-- **No image and no chart are published.** `image.repository` and the tag scheme are those of
-  the planned release; until then every installation names its own image.
+- **No image and no chart are published**, and the workflow that would publish them has not
+  run. `image.repository` and the tag scheme are those it uses; until then every installation
+  names its own image.
+- **Nothing is signed**: no signature, SBOM or provenance comes with the image or the chart.
 - **Never installed on a cluster.** The gate renders, validates and unit-tests the chart;
   `scripts/e2e.sh`, which installs it, has not run anywhere. In particular nothing has shown yet
   that the image starts with a read-only root file system under an enforced "restricted"

@@ -26,3 +26,5 @@ Evidence is cited by name:
 | [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | accepted 2026-11-27 |
 | [0007](0007-the-chart-follows-the-mock.md) | The chart runs one pod, asks for the PKI's address and names settings as the mock does | proposed 2026-11-27 |
 | [0008](0008-a-stopped-mock-finishes-its-open-requests.md) | A stopped mock finishes its open requests for a bounded time, and the chart's grace period covers it | proposed 2026-11-27 |
+| [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27 |
+| [0010](0010-a-fresh-match-with-demo-gates-publishing.md) | Nothing is published without a fresh match with DEMO, and one differing run is drift | proposed 2026-11-27 |

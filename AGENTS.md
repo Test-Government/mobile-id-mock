@@ -29,6 +29,11 @@ That is the half that needs Docker: `scripts/e2e.sh` builds the image and instal
 a kind cluster of its own, after scanning the image (`scripts/image-scan.sh`). An agent session
 without Docker cannot run it; say so, do not claim it.
 
+Both are required checks of a pull request (`ci / ci`, `e2e / ci`), and on `main` publishing
+waits for both. `docs/pipeline.md` has the whole pipeline; read it before changing a script it
+names. **None of it but `devbox run ci` has run**: a claim that a workflow, an image build, a
+scan, a publish or a Renovate run works is a claim nobody has checked.
+
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
 
@@ -56,9 +61,15 @@ make a build pass.
 ## Rules
 
 - **NEVER call SK's DEMO service**: not from a build, a test, a script or a session, and not "just
-  once" to look at an answer. Only the Gradle task `demoSync` does. It runs in a scheduled
-  workflow or when a person decides to run it, never because an agent did. DEMO is shared with
+  once" to look at an answer. Only the Gradle task `demoSync` does. It runs in the scheduled
+  workflow (`demo-drift.yml`, through `scripts/demo-drift.sh`, which refuses to run anywhere
+  else) or when a person decides to run it, never because an agent did. DEMO is shared with
   everyone who integrates Mobile-ID.
+- **Never run `scripts/publish.sh`, and never weaken what stands before it**: the switch
+  (`scripts/ok-flow.sh`), the DEMO gate (`scripts/drift-gate.sh`), "only the first attempt of a
+  push", "never write a tag twice". A change to one of them says in its pull request why
+  publishing is still safe, and `docs/pipeline.md` changes with it.
+- **An `sk-drift` issue is closed by a person.** Publishing is closed while one is open.
 - **A change of behaviour cites its source**: the name of the fixture that holds DEMO's answer, or
   the section of SK's document that describes it, as `MID-API §n`. Without either, the behaviour is the mock's own
   choice and gets a line under "Known differences" in `README.md` in the same change.
@@ -72,6 +83,12 @@ make a build pass.
 - **Files say what is true now.** History goes in the commit message. `README.md` changes in the
   same commit as the behaviour it describes.
 - A person pushes changes under `.github/workflows/`, merges and tags.
+- **An action is pinned by the commit of a release tag**, with the tag as a comment. Look the
+  commit up (`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`), or take it from
+  the organisation's shared job; never write one from memory. `devbox run ci` refuses an
+  unpinned action (zizmor).
+- **The version changes only as `docs/releasing.md` says**: `x.y.z-SNAPSHOT` between releases,
+  `x.y.z` in a release commit, in `build.gradle.kts` and `Chart.yaml` together.
 
 ## The chart
 
@@ -102,6 +119,10 @@ file here, cite it (`refs/README.md` says how). The build does not need it.
 |---|---|
 | What the mock does, its configuration, what it lacks | `README.md` |
 | A check every change has to pass | `scripts/ci.sh`; for the chart `scripts/chart.sh`; on a cluster `scripts/e2e.sh` |
+| A step of a workflow | a script under `scripts/`, called in one line; the workflow file holds triggers, permissions and pinned actions |
+| How the pipeline works, what it proves, what it has never done | `docs/pipeline.md` |
+| Versions, what is published under which name, how to release | `docs/releasing.md` |
+| A dependency update's lane | `renovate.json` |
 | How the mock is deployed on Kubernetes | `helm/mobile-id-mock/`, its README and `CRITERIA.md` |
 | A decision that would otherwise be argued again | `docs/adr/`, one file each (its `README.md` has the format) |
 | Anything private or about a project that uses the mock | not in this repository |

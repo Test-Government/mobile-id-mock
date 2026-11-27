@@ -7,8 +7,9 @@ The organisation's chart criteria, as they apply to this chart, each with its st
   `devbox run ci` runs (`gate: "step"`).
 - **n.a.**: does not apply to this chart, with the reason.
 - **not met**: with the reason and what would meet it. A criterion whose only proof is
-  `scripts/e2e.sh` is not met: that script installs the chart on a cluster and **has not run
-  anywhere**.
+  `scripts/e2e.sh` or the publishing workflow is not met: the one installs the chart on a
+  cluster, the other publishes, and **neither has run anywhere**. Publishing is also closed by
+  a switch (the repository's README, "Publishing is closed").
 
 A change to the chart keeps this file true in the same commit.
 
@@ -20,7 +21,7 @@ A change to the chart keeps this file true in the same commit.
 | A2 | `Chart.yaml` says what the chart is and how far it is supported, and has a lowest Kubernetes version, keywords, `home` and `sources` | met | gate: "Chart.yaml says what the chart is, how far it is supported and where it comes from" (the description with its support statement, `kubeVersion`, an entry under `keywords` and under `sources`, `home`); "helm lint --strict" and "kubeconform" at the lowest version named |
 | A3 | Chart `version` and `appVersion` are the application's version; the chart has no releases of its own | met | gate: "version and appVersion are the mock's version" |
 | A4 | A gate fails when they differ; the version-increment check of chart-testing is off for that reason | met | the same gate; `ci/ct.yaml` |
-| A5 | A build that is not a release gets one identifier, used as image tag and chart version, made at build time and never committed | not met | Nothing builds or publishes. A publishing workflow that packages with such an identifier meets it; the chart takes any tag (deployment: "takes a tag as it is written") |
+| A5 | A build that is not a release gets one identifier, used as image tag and chart version, made at build time and never committed | not met | Written, not run, and closed: `scripts/publish.sh` publishes a build of `main` as image `sha-<commit>` and chart `x.y.z-dev.<commit time>.g<commit>`, made by `scripts/version.sh` and committed nowhere. Two identifiers, not one: the image's is the commit, the chart's has to be a SemVer version, and the chart runs the image by its digest (gate: "a published package runs the image it was built with, by digest"). The first candidate on `main` meets it |
 | A6 | The values keys are a contract: a renamed or removed key is named in the release notes | met | A rule, not a check: README, "Versions" |
 | A7 | A gate renders the values of the previous release against the chart and fails on a key that is gone | not met | No release exists. Keeping the released `ci/*-values.yaml` and rendering them meets it |
 | A8 | `values.yaml` has fixed sections, so a later value has a place without a rename | met | `values.yaml`; each section is closed by the schema (the cases "refuses an unknown key under …") |
@@ -46,7 +47,7 @@ A change to the chart keeps this file true in the same commit.
 | C2 | Every other image the chart runs is set the same way and none is written into a template | met | helm test pod: "takes an image of its own by repository, tag and digest", "refuses an image of its own without a tag or a digest", "refuses the tag latest for an image of its own", "follows the mock's image behind a mirror, …" |
 | C3 | An image reference that cannot work is called out | met | By a warning, not a refusal: install notes: "warns that a version between releases has no published image" |
 | C4 | The image runs as a numeric user that is not root, with a read-only root file system and a writable `/tmp` | not met | The chart asks for exactly that (E1, E2) and its default user is the image's (gate: "the default user is the image's"). That the image starts this way is checked by `scripts/e2e.sh`, which has not run |
-| C5 | The image is scanned for known vulnerabilities per build and per release | not met | Written, not run: `scripts/e2e.sh` scans the image it builds with Grype (`scripts/image-scan.sh`: fails on High and Critical with a published fix; accepted findings in `e2e/grype.yaml`, each with a date and a reason, which `devbox run ci` checks). The first run of `devbox run e2e` on a pull request meets the "per build" half |
+| C5 | The image is scanned for known vulnerabilities per build and per release | not met | Written, not run: `scripts/e2e.sh` scans the image it builds with Grype (`scripts/image-scan.sh`: fails on High and Critical with a published fix; accepted findings in `e2e/grype.yaml`, each with a date and a reason, which `devbox run ci` checks). The first run of `devbox run e2e` on a pull request meets the "per build" half. `scripts/publish.sh` scans the image again before it pushes it and once more before it releases it: not run either |
 
 ## D. Configuration
 
@@ -125,9 +126,9 @@ A change to the chart keeps this file true in the same commit.
 | J10 | No request is lost while the application is rolled out | not met | Cannot be met while sessions are in the pod's memory: a rollout ends every open session and leaves a gap. README, "One pod". Sessions kept outside the pod, in the mock, would open the way |
 | J11 | The application's behaviour without its peer is tested on a cluster | not met | Written in `scripts/e2e.sh` (the test PKI stopped: 500 with the error body, `/health` still 200, the pod neither restarted nor unready), not run |
 | J12 | The README is generated from the values' comments and a gate fails when it is stale | met | gate: "README.md is what helm-docs writes" |
-| J13 | One command runs every gate, the same on a laptop and in CI, and CI calls only that | met | By reading, no workflow has run (J14): `.github/workflows/ci.yml` and `e2e.yml` call the organisation's shared job and nothing else, and that job runs `devbox run ci` or, told so, `devbox run e2e`. `devbox run ci` is every gate that needs no cluster, `devbox run e2e` the rest. Not the same everywhere: `devbox run e2e` takes Docker from the machine it runs on |
+| J13 | One command runs every gate, the same on a laptop and in CI, and CI calls only that | met | By reading, no workflow has run (J14): `.github/workflows/ci.yml` and `e2e.yml`, and the jobs `ci` and `e2e` of `publish.yml`, call the organisation's shared job and nothing else, and that job runs `devbox run ci` or, told so, `devbox run e2e`. `devbox run ci` is every gate that needs no cluster, `devbox run e2e` the rest. Not the same everywhere: `devbox run e2e` takes Docker from the machine it runs on. The publishing jobs call `scripts/publish.sh`, which is no gate of a pull request |
 | J14 | The gates run on every pull request | not met | Written: `.github/workflows/ci.yml` and `e2e.yml` run on every pull request, without a path filter. Neither has reported: the first pull request of this repository meets it. Whether the checks are required to merge is the organisation's ruleset |
-| J15 | The tools have fixed versions | met | `devbox.lock` for every tool devbox installs; the Kubernetes versions in `scripts/chart.sh`; the PKI image by digest in `e2e/test-pki.yaml`. One exception: Docker, which `devbox run e2e` needs, is the machine's own in whatever version it has |
+| J15 | The tools have fixed versions | met | `devbox.lock` for every tool devbox installs; the Kubernetes versions in `scripts/chart.sh`; the PKI image by digest in `e2e/test-pki.yaml`. The node image of the kind cluster by tag and digest in `e2e/kind-cluster.yaml`. One exception: Docker, which `devbox run e2e` needs, and its buildx, which publishing needs, are the machine's own in whatever version it has |
 | J16 | The templates were reviewed for defects, conventions and security before they are handed over | not met | The review of the pull request that brings the chart |
 
 ## K. Documentation
@@ -139,16 +140,16 @@ A change to the chart keeps this file true in the same commit.
 | K3 | The README says how far the chart is supported | met | README, first paragraph |
 | K4 | The README lists what the chart does not do | met | README, "Known limits" |
 | K5 | The application's own documentation points to the chart and does not repeat it | met | The repository's README, "On Kubernetes" |
-| K6 | The release that brings the chart says so in its notes | not met | There has been no release |
+| K6 | The release that brings the chart says so in its notes | not met | There has been no release. The draft release `scripts/publish.sh` writes has a "Chart" section that asks for it; a person writes the words |
 | K7 | A paragraph on recovery and a list for hardening | n.a. | Nothing to recover: no state outlives the pod. What is fixed and what is left to the cluster: README, "Security" |
 
 ## L. Publishing
 
 | # | Criterion | State | Proof, or what is missing |
 |---|---|---|---|
-| L1 | The chart is published as an OCI artifact, `oci://ghcr.io/test-government/charts/mobile-id-mock`, public; chart `x.y.z` runs image `vx.y.z` | not met | Nothing is published. The tag rule is in place (deployment: "runs the image tagged v + appVersion …"); a publishing workflow is missing |
-| L2 | Images have a release tag that never moves and a tag per build of the default branch; nothing relies on `latest` | not met | No image is published. The chart never renders `latest` and refuses it as a value (C1) |
-| L3 | Nothing is published before the mock's own condition for publishing holds: a scheduled comparison with SK's DEMO service | met | Nothing publishes: `.github/workflows/` has no publishing workflow |
-| L4 | Publishing runs for a push only, once, never started by hand from a branch | n.a. | No publishing workflow |
-| L5 | Signing and verifying images is the cluster's matter; the chart offers digests | met | README, "Security"; deployment: "appends a digest to the tag" |
+| L1 | The chart is published as an OCI artifact, `oci://ghcr.io/test-government/charts/mobile-id-mock`, public; chart `x.y.z` runs image `vx.y.z` | not met | Written, not run, and closed. `scripts/publish.sh` pushes the chart to that address: `x.y.z` on an owner's tag, with image `vx.y.z` at the candidate's digest as its default (gate: "a published package runs the image it was built with, by digest"; deployment: "runs the image tagged v + appVersion …"), and fails when the chart cannot be pulled without a login. A new package may come out private: making it public is an owner's click |
+| L2 | Images have a release tag that never moves and a tag per build of the default branch; nothing relies on `latest` | not met | Written, not run, and closed. `scripts/publish.sh` pushes `sha-<commit>` for every green commit of `main` and puts `vx.y.z` on that digest for a release; it refuses to write a tag that exists and writes no `latest` or other floating tag. The chart never renders `latest` and refuses it as a value (C1) |
+| L3 | Nothing is published before the mock's own condition for publishing holds: a scheduled comparison with SK's DEMO service | met | `scripts/publish.sh` runs `scripts/drift-gate.sh` before it logs in to the registry: the newest verdict of the weekly check is a match, at most 8 days old, for the same fixtures, and no `sk-drift` issue is open (`scripts/drift-test.sh`, the cases "gate: …"). Before that stands the switch that keeps publishing closed while no `OK` flow can be shown (`scripts/publish-test.sh`, "publish: closed, …"). The check and the gate have not run against DEMO or GitHub |
+| L4 | Publishing runs for a push only, once, never started by hand from a branch | met | `.github/workflows/publish.yml`: no `workflow_dispatch`; the publishing jobs run for `github.event_name == 'push' && github.run_attempt == 1`, on `main` or a tag `v*` that is on `main`; `scripts/publish.sh` checks the same again. By reading and by actionlint and zizmor: no run has shown it |
+| L5 | Signing and verifying images is the cluster's matter; the chart offers digests | met | README, "Security"; deployment: "appends a digest to the tag"; a published chart has its image's digest as the default. The pipeline signs nothing and attaches no SBOM and no provenance: there is nothing for a cluster to verify but the digest |
 | L6 | The chart is mapped to a catalogue of security measures | n.a. | Which catalogue applies is a matter of the deployment, not of a test tool's chart |
