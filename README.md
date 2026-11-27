@@ -40,11 +40,16 @@ How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 ## Run
 
 ```bash
+devbox run ci                # the gate, and all that CI runs: the checks of scripts/ci.sh, ./gradlew build among them
 ./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
 ./gradlew run                # serve on :8080
 curl localhost:8080/health   # {"status":"ok"}
 java -jar build/libs/mobile-id-mock-*-all.jar
 ```
+
+The build needs a JDK 25. [Devbox](https://www.jetify.com/devbox) provides it and the gate's other
+tools from `devbox.json` (`devbox run ci`, or `devbox shell` and then the `./gradlew` lines above);
+with a JDK 25 of your own, `./gradlew` works without Devbox.
 
 ### Container image
 
@@ -55,6 +60,10 @@ and nothing else of the build. The base images are pinned by tag and digest.
 docker build -t mobile-id-mock:local .
 docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
 ```
+
+**Neither line has run from this repository.** The gate lints the `Dockerfile` (hadolint) and
+builds no image from it; what is said below is what the file asks for, not what an image was seen
+to do.
 
 - The process is the JVM, as user 65532 (not root), listening on 8080 (`PORT`). No shell takes part.
 - The root file system may be read-only. The mock writes no file; the JVM needs a writable `/tmp`.
@@ -70,6 +79,9 @@ docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
 ```bash
 docker compose up --build
 ```
+
+**This has not run from this repository either**: nothing has started the compose file. What
+follows describes what it is written to do.
 
 [`docker-compose.yml`](docker-compose.yml) starts the mock next to
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), pinned by tag and digest.
@@ -329,6 +341,13 @@ It sends one request at a time, half a second apart, and refuses to send more th
 the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice 72).
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
 not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
+
+## Working on the mock
+
+- [`AGENTS.md`](AGENTS.md): the rules a change has to keep, for people and agents alike.
+- [`docs/adr/`](docs/adr/README.md): the decisions behind the design, one file each.
+- [`refs/`](refs/README.md): how to get SK's documentation next to the code for reading
+  (`./gradlew fetchRefs`), and why none of it is committed.
 
 ## Known gaps
 
