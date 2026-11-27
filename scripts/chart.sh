@@ -78,6 +78,10 @@ values_stop=$(sed -n 's/^  STOP_TIMEOUT_MS: \([0-9]*\)$/\1/p' "$chart/values.yam
     || fail "values.yaml sets STOP_TIMEOUT_MS to '$values_stop', MockConfig.java has '$mock_stop'"
 printf '%s ms\n' "$mock_stop"
 
+step "the image ends the JVM when it is out of memory"
+grep '^ENTRYPOINT \["java", "-XX:+ExitOnOutOfMemoryError", ' Dockerfile \
+    || fail "the Dockerfile's ENTRYPOINT does not start the JVM with -XX:+ExitOnOutOfMemoryError"
+
 step "ci/ holds the gate's overlays and nothing else"
 expected=$(for v in $variants; do printf '%s\n' "$chart/ci/$v-values.yaml"; done | sort)
 found=$(find "$chart/ci" -type f ! -name ct.yaml | sort)

@@ -113,6 +113,10 @@ so the heap is three quarters of the pod's memory limit, and of the node's memor
 no limit. On a shared cluster set `resources.limits.memory`; the install notes say so as long as
 it is missing. To size the heap differently, put `JAVA_TOOL_OPTIONS` into `extraEnv`.
 
+The image starts the JVM with `-XX:+ExitOnOutOfMemoryError`, on its command line and not in
+`JAVA_TOOL_OPTIONS`, so `extraEnv` cannot drop it: a mock that runs out of heap ends, and the
+kubelet starts the container again. Its sessions are lost, as with any restart.
+
 ## Behind a registry mirror
 
 Only the image's repository changes, and the `helm test` pod follows it:
@@ -229,8 +233,7 @@ pod (`devbox run e2e`; it needs Docker).
   namespace, or that the `helm test` pod passes.
 - **The `helm test` pod depends on `wget` in the mock's image**, which is there because the
   image's base has it, not because the mock needs it.
-- **No resource defaults**, see [Memory](#memory). The JVM is not told to exit on an
-  `OutOfMemoryError`; the liveness probe is what restarts a mock that stopped answering.
+- **No resource defaults**, see [Memory](#memory).
 - **The stop was not watched on a cluster.** The mock's tests show that it finishes its open
   requests when it is stopped ([Stopping](#stopping)); that the kubelet's signal reaches the JVM
   in the pod has not been shown.

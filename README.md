@@ -71,6 +71,9 @@ to do.
 - The heap follows the container's memory limit: the image sets
   `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`, three quarters of the limit. Set the variable to
   change that. Without a limit the JVM sizes itself by the memory of the machine.
+- The JVM is started with `-XX:+ExitOnOutOfMemoryError`: a mock that runs out of heap ends and
+  leaves the restart to whatever runs the container. The flag is on the command line, so setting
+  `JAVA_TOOL_OPTIONS` does not drop it.
 - The JVM is process 1 and receives the stop signal itself: see [Stopping](#stopping).
 - The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
   listens, whether or not the PKI is there: point a probe at it.
