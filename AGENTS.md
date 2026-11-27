@@ -11,9 +11,22 @@ commit subjects, who merges and who tags) is the organisation's `CONTRIBUTING.md
 devbox run ci
 ```
 
-That is the gate, and the only thing CI runs: `scripts/ci.sh`, one check per line. The JDK and the
-tools come from `devbox.json` and `devbox.lock`, not from the machine. It needs no Docker, no
-cluster and no credential, and it does not leave the machine beyond downloading dependencies.
+That is the gate: `scripts/ci.sh`, one check per line. The JDK and the tools come from
+`devbox.json` and `devbox.lock`, not from the machine. It needs no Docker, no cluster and no
+credential, and it does not leave the machine beyond downloading dependencies and, for the
+chart, the Kubernetes API schemas.
+
+The Helm chart's checks are one of those lines, `scripts/chart.sh`: lint, render and validation
+for every file in `helm/mobile-id-mock/ci/`, the unit tests in `helm/mobile-id-mock/tests/`,
+chart-testing, and the comparisons that keep the chart and the mock in step (version, user id,
+environment variables and their defaults, the generated README).
+
+```sh
+devbox run e2e
+```
+
+That is the half that needs Docker: `scripts/e2e.sh` builds the image and installs the chart on
+a kind cluster of its own. An agent session without Docker cannot run it; say so, do not claim it.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
@@ -59,6 +72,22 @@ make a build pass.
   same commit as the behaviour it describes.
 - A person pushes changes under `.github/workflows/`, merges and tags.
 
+## The chart
+
+- **The chart's version is the mock's.** `version` and `appVersion` in
+  `helm/mobile-id-mock/Chart.yaml` change in the commit that changes `version` in
+  `build.gradle.kts`, never alone.
+- **A variable added to `MockConfig` gets a key in the chart in the same change**: under `config`
+  in `values.yaml` and `values.schema.json`, with the mock's default, and a row in the
+  configuration table of `README.md`. The gate compares all three.
+- **`helm/mobile-id-mock/README.md` is generated.** Edit the comments in `values.yaml` or
+  `README.md.gotmpl`, run `devbox run -- helm-docs --chart-search-root helm`, commit both.
+- **Every refusal has a unit test**: a `fail` in a template and a rule in the schema alike.
+- **`helm/mobile-id-mock/CRITERIA.md` stays true**: a change that meets or breaks a criterion
+  changes its row.
+- **Nothing of a deployment in the chart**: no hostname, registry, namespace or values file of an
+  environment. Examples use `example.invalid`.
+
 ## `refs/`: SK's documentation
 
 SK's API document, the wiki pages with its test numbers and environment, and the source of its
@@ -71,6 +100,7 @@ file here, cite it (`refs/README.md` says how). The build does not need it.
 | What | Where |
 |---|---|
 | What the mock does, its configuration, what it lacks | `README.md` |
-| A check every change has to pass | `scripts/ci.sh` |
+| A check every change has to pass | `scripts/ci.sh`; for the chart `scripts/chart.sh`; on a cluster `scripts/e2e.sh` |
+| How the mock is deployed on Kubernetes | `helm/mobile-id-mock/`, its README and `CRITERIA.md` |
 | A decision that would otherwise be argued again | `docs/adr/`, one file each (its `README.md` has the format) |
 | Anything private or about a project that uses the mock | not in this repository |
