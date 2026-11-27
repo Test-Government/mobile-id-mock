@@ -1,0 +1,21 @@
+# The cluster half of the gate: the organisation's shared job with `devbox run e2e`
+# (devbox.json, scripts/e2e.sh), which builds the image and installs the chart on a kind cluster
+# on the runner. A check is added in that script, not here. The check it reports is "e2e / ci".
+#
+# No path filter: a required check must report on every pull request, or the pull request can
+# never merge.
+name: e2e
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    uses: Test-Government/.github/.github/workflows/ci.yml@main
+    with:
+      script: e2e
