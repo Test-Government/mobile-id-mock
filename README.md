@@ -154,7 +154,10 @@ helm install mid ./helm/mobile-id-mock --set pki.baseUrl=http://<pki service>.<n
 ```
 
 `devbox run ci` lints, renders and unit-tests the chart without a cluster. `devbox run e2e`
-([`scripts/e2e.sh`](scripts/e2e.sh)) is the half that needs one: it builds the image, creates a
+([`scripts/e2e.sh`](scripts/e2e.sh)) is the half that needs one: it builds the image, scans it
+for known vulnerabilities ([`scripts/image-scan.sh`](scripts/image-scan.sh): a High or Critical
+finding with a published fix fails; what was accepted, until when and why is in
+[`e2e/grype.yaml`](e2e/grype.yaml)), creates a
 [kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
 installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
 `helm test`, and then asks the mock through a node port: health and version, one session per

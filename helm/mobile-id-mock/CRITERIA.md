@@ -46,7 +46,7 @@ A change to the chart keeps this file true in the same commit.
 | C2 | Every other image the chart runs is set the same way and none is written into a template | met | helm test pod: "takes an image of its own by repository, tag and digest", "refuses an image of its own without a tag or a digest", "refuses the tag latest for an image of its own", "follows the mock's image behind a mirror, …" |
 | C3 | An image reference that cannot work is called out | met | By a warning, not a refusal: install notes: "warns that a version between releases has no published image" |
 | C4 | The image runs as a numeric user that is not root, with a read-only root file system and a writable `/tmp` | not met | The chart asks for exactly that (E1, E2) and its default user is the image's (gate: "the default user is the image's"). That the image starts this way is checked by `scripts/e2e.sh`, which has not run |
-| C5 | The image is scanned for known vulnerabilities per build and per release | not met | No workflow builds the image. A scan of the built image in `scripts/e2e.sh` or in the publishing workflow meets it |
+| C5 | The image is scanned for known vulnerabilities per build and per release | not met | Written, not run: `scripts/e2e.sh` scans the image it builds with Grype (`scripts/image-scan.sh`: fails on High and Critical with a published fix; accepted findings in `e2e/grype.yaml`, each with a date and a reason, which `devbox run ci` checks). The first run of `devbox run e2e` on a pull request meets the "per build" half |
 
 ## D. Configuration
 

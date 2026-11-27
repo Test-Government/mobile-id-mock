@@ -26,7 +26,8 @@ devbox run e2e
 ```
 
 That is the half that needs Docker: `scripts/e2e.sh` builds the image and installs the chart on
-a kind cluster of its own. An agent session without Docker cannot run it; say so, do not claim it.
+a kind cluster of its own, after scanning the image (`scripts/image-scan.sh`). An agent session
+without Docker cannot run it; say so, do not claim it.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.

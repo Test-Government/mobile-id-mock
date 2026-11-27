@@ -1,0 +1,16 @@
+# What scripts/image-scan.sh lets through: findings of the image scan that were looked at and
+# accepted for a while. The scan fails on a finding of severity High or Critical for which a fix
+# is published; everything below that line, and everything without a fix, is reported and passes.
+#
+# An entry is a rule of Grype's `ignore` list, and directly above it one line that says until
+# when it holds and why:
+#
+#   # until 2027-01-31: only reachable through the JDK's RMI registry, which the mock does not start
+#   - vulnerability: CVE-0000-00000
+#     package:
+#       name: example
+#
+# `devbox run ci` fails when an entry has no such line, and from the day after its date: the
+# entry is then removed, or looked at again and given another date. Leave `ignore: []` when the
+# list is empty.
+ignore: []

@@ -2,7 +2,8 @@
 # The cluster half of the gate: `devbox run e2e`. Needs a Docker daemon; kind, kubectl, helm,
 # curl and jq come from devbox.json.
 #
-# It builds the image from the Dockerfile, creates a kind cluster, runs ee-eid-test-pki in it
+# It builds the image from the Dockerfile, scans it for known vulnerabilities
+# (scripts/image-scan.sh), creates a kind cluster, runs ee-eid-test-pki in it
 # (e2e/test-pki.yaml), installs the chart into a namespace that enforces the Pod Security
 # "restricted" profile, and then asks the mock from outside the pod, through a node port.
 #
@@ -174,13 +175,16 @@ mock_log_since() {
 # --- the cluster -------------------------------------------------------------------------
 
 step "preflight"
-for tool in docker kind kubectl helm curl jq; do
+for tool in docker kind kubectl helm curl jq grype; do
     command -v "$tool" > /dev/null || fail "$tool is not on the PATH (docker is the machine's, the rest is devbox's)"
 done
 docker info > /dev/null || fail "no Docker daemon answers: this half of the gate cannot run here"
 
 step "build the image from the Dockerfile"
 docker build --tag "$image" .
+
+step "scan the image for known vulnerabilities"
+sh scripts/image-scan.sh "docker:$image"
 
 step "create the kind cluster $cluster"
 kind delete cluster --name "$cluster" > /dev/null 2>&1 || true
