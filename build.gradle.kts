@@ -63,6 +63,10 @@ tasks.test {
     // The probe of DEMO is no part of a build, whatever the environment or a system property says:
     // only the demoSync task below runs it.
     filter { excludeTestsMatching("*DemoSyncSpec") }
+    // JarStopSpec starts the jar the build made and stops it with a signal.
+    dependsOn(tasks.shadowJar)
+    inputs.files(tasks.shadowJar)
+    systemProperty("mock.jar", tasks.shadowJar.get().archiveFile.get().asFile.path)
 }
 
 // The probe of SK's DEMO service: the only task that leaves the machine, never part of a build.

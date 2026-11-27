@@ -75,11 +75,14 @@ wait for it.
   request that arrives on an open connection during the stop is answered 503 and starts no
   session", "a request that arrives when the stop has finished waiting is refused as well", "a
   mock without an open request stops at once".
+- The signal: `JarStopSpec`, "the jar answers an open status poll after SIGTERM and then ends".
+  The jar of the build runs as a process, as the image starts it, and ends with the signal's
+  exit code after the poll was answered.
 - The answer of a poll whose time ran out: fixture `long-poll-bounds`.
 - The guard: suite `deployment`, "refuses a termination grace period that does not cover the
   stop timeout", "refuses a stop timeout the termination grace period does not cover", "holds
   the grace period against the mock's own stop timeout when the key is removed".
 - The three places agree: `scripts/chart.sh`, "the grace period's guard has the mock's stop
   timeout"; the variable and its default: "the chart's environment is the mock's".
-- Not shown: the stop of a pod on a cluster. `scripts/e2e.sh` replaces the pod twice and has no
+- Not shown: the stop of a container or of a pod on a cluster. `scripts/e2e.sh` replaces the pod twice and has no
   open poll at that moment.
