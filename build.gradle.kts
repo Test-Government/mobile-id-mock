@@ -19,19 +19,19 @@ repositories {
 }
 
 dependencies {
-    implementation("io.javalin:javalin:7.2.2")
-    // Pin the whole Jackson family via the BOM: the javalin-openapi plugin drags in jackson-bom 2.21.0
-    // transitively, so declaring 2.21.4 here (higher wins) keeps every jackson module aligned and off the
-    // vulnerable 2.19.0–2.21.3 range.
-    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.4"))
+    implementation("io.javalin:javalin:7.2.4")
+    // The whole Jackson family through its BOM: the javalin-openapi plugin asks for Jackson 2.21.0, and the
+    // higher version declared here wins for every Jackson module, so they stay on one patch and that
+    // patch is one the image scan (scripts/image-scan.sh) has no finding with a fix for.
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.8"))
     implementation("com.fasterxml.jackson.core:jackson-databind")
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
     implementation("org.slf4j:slf4j-simple:2.0.16")
 
     // OpenAPI: spec generated at compile time from @OpenApi annotations, served + Swagger UI.
-    implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.2.2")
-    implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.2.2")
-    annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.2")
+    implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.2.4")
+    implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.2.4")
+    annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.4")
 
     // Test framework: Spock (Groovy 5) + rest-assured, running on the JUnit Platform.
     testImplementation("org.apache.groovy:groovy:5.0.7")
