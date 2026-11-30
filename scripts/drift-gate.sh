@@ -3,7 +3,8 @@
 # comparison with SK's DEMO service (scripts/demo-drift.sh) has proved the fixtures this commit
 # is built against, lately. It calls GitHub, never DEMO.
 #
-#   sh scripts/drift-gate.sh
+#   sh scripts/drift-gate.sh          the gate, as scripts/publish.sh calls it
+#   sh scripts/drift-gate.sh --test   the same rules with made-up inputs, for scripts/drift-test.sh
 #
 # It PASSES (exit 0) only when all of this holds:
 #
@@ -15,7 +16,7 @@
 #      the commit it ran from. A run that failed or was cancelled, a re-run, a run without the
 #      file, a verdict `broken`: the probe did not work, and nothing older counts until it does;
 #   3. the verdict is `match`;
-#   4. it is at most DRIFT_MAX_AGE_DAYS old (default 8: the check runs weekly);
+#   4. it is at most 8 days old (the check runs weekly);
 #   5. it is about what this commit has: the same git tree of the fixtures
 #      (src/test/resources/demo) and the same git tree of the probe's own code
 #      (src/test/groovy/ee/testgov/mobileidmock/demo: the cases, the comparison, the reduction);
@@ -28,14 +29,18 @@
 #                       no origin/main. Nothing is known, and nothing is published either
 #
 # In a workflow: GH_TOKEN (the job's token, with `actions: read` and `issues: read`),
-# GITHUB_REPOSITORY, and a checkout that has origin/main with its history. For
-# scripts/drift-test.sh, which has no network:
+# GITHUB_REPOSITORY, and a checkout that has origin/main with its history.
+#
+# With --test, and only then, these variables take the place of what the gate would ask. Each
+# of them can open the gate, so without --test a set variable whose name begins with DRIFT_ is
+# a gate that FAILED: the live call takes nothing from them, and says so instead of passing.
 #   DRIFT_VERDICTS_DIR   a directory of verdict files, newest first by name, instead of the runs
 #   DRIFT_OPEN_ISSUES    the number of open sk-drift issues, instead of asking
 #   DRIFT_FIXTURES_TREE  the tree of this commit's fixtures, instead of asking git
 #   DRIFT_PROBE_TREE     the tree of this commit's probe, instead of asking git
 #   DRIFT_NOW            the present, in seconds since 1970, instead of the clock
-#   DRIFT_MAIN_REF       what counts as main (default origin/main)
+#   DRIFT_MAIN_REF       what counts as main, instead of origin/main
+#   DRIFT_MAX_AGE_DAYS   the age a match may have, instead of 8 days
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -43,8 +48,8 @@ workflow=demo-drift.yml
 label=sk-drift
 fixtures=src/test/resources/demo
 probe=src/test/groovy/ee/testgov/mobileidmock/demo
-max_age_days=${DRIFT_MAX_AGE_DAYS:-8}
-main_ref=${DRIFT_MAIN_REF:-origin/main}
+max_age_days=8
+main_ref=origin/main
 # How many runs back the newest verdict is looked for. Weekly runs: older ones are past the age.
 runs_back=10
 
@@ -60,6 +65,29 @@ fail() {
     exit 1
 }
 
+case $# in
+    0) test_inputs=0 ;;
+    1) [ "$1" = --test ] || fail "usage: drift-gate.sh [--test]"
+       test_inputs=1 ;;
+    *) fail "usage: drift-gate.sh [--test]" ;;
+esac
+if [ "$test_inputs" = 1 ]; then
+    max_age_days=${DRIFT_MAX_AGE_DAYS:-$max_age_days}
+    main_ref=${DRIFT_MAIN_REF:-$main_ref}
+    verdicts_dir=${DRIFT_VERDICTS_DIR:-}
+    now=${DRIFT_NOW:-}
+    here=${DRIFT_FIXTURES_TREE:-}
+    probe_here=${DRIFT_PROBE_TREE:-}
+    open_issues=${DRIFT_OPEN_ISSUES-ask}
+else
+    given=$(env | sed -n 's/^\(DRIFT_[A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ')
+    [ -z "$given" ] || fail "the environment has ${given% }: the inputs of scripts/drift-test.sh, which the gate takes only when called with --test. Nothing is known about DEMO from them"
+    verdicts_dir=
+    now=
+    here=
+    probe_here=
+    open_issues=ask
+fi
 case $max_age_days in
     '' | *[!0-9]*) fail "DRIFT_MAX_AGE_DAYS is '$max_age_days', not a number of days" ;;
 esac
@@ -117,8 +145,8 @@ fetch_verdicts() {
     done < "$work/runs.tsv"
 }
 
-if [ -n "${DRIFT_VERDICTS_DIR:-}" ]; then
-    verdicts=$DRIFT_VERDICTS_DIR
+if [ -n "$verdicts_dir" ]; then
+    verdicts=$verdicts_dir
 else
     fetch_verdicts
     verdicts=$work/verdicts
@@ -156,26 +184,24 @@ printf 'drift-gate: the newest verdict: %s, checked %s, fixtures %s, probe %s, D
 # 4. It is fresh.
 checked_seconds=$(jq --raw-output '.checkedAt | fromdateiso8601' "$newest" 2> /dev/null) \
     || refuse "the verdict's time '$checked' is not a UTC time like 2026-01-31T04:17:00Z"
-now=${DRIFT_NOW:-$(date -u +%s)}
+[ -n "$now" ] || now=$(date -u +%s)
 age=$((now - checked_seconds))
 [ "$age" -ge -300 ] || refuse "the verdict's time $checked is in the future"
 [ "$age" -le $((max_age_days * 86400)) ] \
     || refuse "the newest match is $((age / 86400)) days old, more than $max_age_days: the scheduled check has not proved anything lately (is the schedule still on?)"
 
 # 5. It is about these fixtures, compared by this probe.
-here=${DRIFT_FIXTURES_TREE:-$(git rev-parse "HEAD:$fixtures")} \
+[ -n "$here" ] || here=$(git rev-parse "HEAD:$fixtures") \
     || fail "the tree of $fixtures cannot be read from git"
 [ "$tree" = "$here" ] \
     || refuse "the verdict is about the fixtures $tree, this commit has $here: the fixtures changed since DEMO was compared. The next scheduled run, or one started by hand, proves them"
-probe_here=${DRIFT_PROBE_TREE:-$(git rev-parse "HEAD:$probe")} \
+[ -n "$probe_here" ] || probe_here=$(git rev-parse "HEAD:$probe") \
     || fail "the tree of $probe cannot be read from git"
 [ "$probe_tree" = "$probe_here" ] \
     || refuse "the verdict was reached by the probe $probe_tree, this commit has $probe_here: the code that compares changed since DEMO was compared ($probe). The next scheduled run, or one started by hand, proves it"
 
 # 6. Nobody is looking at a drift.
-if [ -n "${DRIFT_OPEN_ISSUES+set}" ]; then
-    open_issues=$DRIFT_OPEN_ISSUES
-else
+if [ "$open_issues" = ask ]; then
     open_issues=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$label" --state open --limit 5 --json number --jq length) \
         || fail "the issues labelled $label could not be listed"
 fi

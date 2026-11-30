@@ -41,7 +41,7 @@ out=$3
 commit=$(git rev-parse HEAD)
 tree=$(git rev-parse "HEAD:$fixtures")
 probe_tree=$(git rev-parse "HEAD:$probe")
-checked=${DRIFT_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+checked=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 mkdir -p "$out"
 
 # write VERDICT REASON [RESULT]: the verdict file, with the facts of the result when there is one.

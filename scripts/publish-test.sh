@@ -84,7 +84,7 @@ printf 'build/\n' > "$sandbox/.gitignore"
 
 cat > "$sandbox/scripts/drift-gate.sh" << 'STAND_IN'
 #!/bin/sh
-echo "drift-gate" >> "$STATE/calls"
+echo "drift-gate${*:+ $*}" >> "$STATE/calls"
 [ -z "${GH_TOKEN:-}" ] || echo "drift-gate" >> "$STATE/token"
 case ${STUB_GATE:-0} in
     0) echo "drift-gate: PASSED" ;;
@@ -388,6 +388,21 @@ expect 1 "the DEMO gate refused: the newest verdict is 'drift'. A tag cannot rel
 then_calls "drift-gate" "release: and it did not log in"
 expect 1 "only Test-Government/mobile-id-mock publishes" "release: refused in a fork" publish release GITHUB_REPOSITORY=somebody/mobile-id-mock
 expect 1 "a re-run publishes nothing" "release: refused on a second attempt" publish release GITHUB_RUN_ATTEMPT=2
+
+# --- the DEMO gate is asked, not told --------------------------------------------------------
+#
+# scripts/drift-gate.sh takes made-up inputs (DRIFT_*) only when called with --test, and fails
+# when it finds one without it (scripts/drift-test.sh). What is held here: publish.sh calls the
+# gate without an argument (the cases above count a call with one as no call of the gate), and
+# neither it nor a workflow names such an input.
+
+no_test_inputs() {
+    if grep -n -e 'DRIFT_' -e 'drift-gate\.sh.*--test' scripts/publish.sh .github/workflows/*.yml; then
+        return 1
+    fi
+    echo "no test input"
+}
+expect 0 'no test input' "gate: neither scripts/publish.sh nor a workflow gives the DEMO gate a test input" no_test_inputs
 
 # --- no Gradle beside the publishing token ---------------------------------------------------
 #

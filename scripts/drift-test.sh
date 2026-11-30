@@ -136,7 +136,7 @@ fresh() {
 
 gate() {
     DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES="${issues:-0}" DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" \
-        sh scripts/drift-gate.sh
+        sh scripts/drift-gate.sh --test
 }
 
 issues=0
@@ -237,12 +237,28 @@ expect 10 "is in the future" "gate: a verdict from the future" gate
 fresh
 verdict 01 match 1
 expect 1 "FAILED: DRIFT_MAX_AGE_DAYS is 'soon'" "gate: a limit that is no number is a gate that failed" \
-    env DRIFT_MAX_AGE_DAYS=soon DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh
+    env DRIFT_MAX_AGE_DAYS=soon DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh --test
 expect 0 "PASSED" "gate: a longer limit when asked" \
-    env DRIFT_MAX_AGE_DAYS=30 DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$((now + 20 * 86400))" sh scripts/drift-gate.sh
+    env DRIFT_MAX_AGE_DAYS=30 DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$((now + 20 * 86400))" sh scripts/drift-gate.sh --test
 
 # Without the test's inputs and without a token the gate cannot work: a failure, not a refusal.
-expect 1 "FAILED: GH_TOKEN is not set" "gate: no token is a gate that failed" env -u GH_TOKEN -u DRIFT_VERDICTS_DIR sh scripts/drift-gate.sh
+expect 1 "FAILED: GH_TOKEN is not set" "gate: no token is a gate that failed" env -u GH_TOKEN -u DRIFT_VERDICTS_DIR sh scripts/drift-gate.sh --test
+
+# The live call, as scripts/publish.sh makes it: no --test. The inputs above are then no inputs:
+# with every one of them set to what passed a moment ago the gate fails, and so it does for each
+# of them alone. It fails before it asks anything: no token is given here, and it is not missed.
+fresh
+verdict 01 match 1
+expect 0 "PASSED" "gate: these inputs pass with --test" gate
+expect 1 "FAILED: the environment has DRIFT_" "gate: and without --test the same inputs are a gate that failed, not one that passed" \
+    env -u GH_TOKEN DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" \
+    sh scripts/drift-gate.sh
+for input in DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" \
+    DRIFT_NOW="$now" DRIFT_MAIN_REF=HEAD DRIFT_MAX_AGE_DAYS=3650 DRIFT_ANYTHING=1 DRIFT_OPEN_ISSUES=; do
+    expect 1 "FAILED: the environment has ${input%%=*}:" "gate: without --test, ${input%%=*} alone fails the gate" \
+        env -u GH_TOKEN "$input" sh scripts/drift-gate.sh
+done
+expect 1 "FAILED: usage" "gate: an argument it does not know" sh scripts/drift-gate.sh --tset
 
 # --- scripts/drift-gate.sh, reading the runs ------------------------------------------------
 #
@@ -304,7 +320,7 @@ run() {
 
 gate_runs() {
     PATH="$work/bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock DRIFT_MAIN_REF=HEAD \
-        DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh
+        DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh --test
 }
 
 runs
@@ -372,7 +388,7 @@ expect 1 "FAILED: the runs of demo-drift.yml could not be listed" "runs: GitHub 
 runs
 run 11 1 success match
 expect 1 "FAILED: git has no no-such-ref here" "runs: no main to compare with: the gate failed" \
-    env DRIFT_MAIN_REF=no-such-ref PATH="$work/bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock sh scripts/drift-gate.sh
+    env DRIFT_MAIN_REF=no-such-ref PATH="$work/bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock sh scripts/drift-gate.sh --test
 
 # --- scripts/demo-drift.sh ------------------------------------------------------------------
 #

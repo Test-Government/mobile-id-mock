@@ -41,7 +41,7 @@ GitHub.
 | gitleaks, shellcheck, hadolint, actionlint, zizmor, renovate-config-validator | no committed secret; the scripts, the Dockerfile, the workflows and `renovate.json` are well formed; actions are pinned by commit and no job has a wider token than it says |
 | `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
 | `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
-| `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
+| `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; without `--test` it fails on every one of its test inputs; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
 | `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
 | `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
 | `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile is written and skipped (README, "Known gaps") |
@@ -120,13 +120,18 @@ request, counts for nothing). It passes when:
    the probe's code;
 5. no `sk-drift` issue is open.
 
+The gate asks GitHub, git and the clock, and takes none of the five from its environment. Its
+tests give it made-up runs and verdicts through variables named `DRIFT_…`, which it reads only
+when called with `--test`; `scripts/publish.sh` calls it without, and a live call that finds
+such a variable set fails instead of passing.
+
 A gate that does not pass ends in one of two ways, and `scripts/publish.sh` treats them
 differently:
 
 | | Means | `candidate` (a push to `main`) | `release` (a tag) |
 |---|---|---|---|
 | **refused** | the gate worked and one of the five does not hold | green, and the summary says "Nothing was published: the DEMO gate refused" with the reason | red: a tag asked for a release there cannot be |
-| **failed** | the gate could not work: GitHub did not answer, no token, no `origin/main` | red | red |
+| **failed** | the gate could not work: GitHub did not answer, no token, no `origin/main`, a test input in the environment | red | red |
 
 So a drift, a stale match or a probe that broke does not turn `main` red on every push: the
 commit is not at fault. Nothing is published either way.
