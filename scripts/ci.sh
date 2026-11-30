@@ -31,6 +31,9 @@ step zizmor --offline .github/workflows
 # renovate.json: every option exists and has a value it takes. It does not show what Renovate
 # will do with the repository; only its first run does.
 step renovate-config-validator --strict
+# Automerge stays off until the organisation's side exists (docs/pipeline.md, "Switching
+# automerge on"): this line goes in the pull request that switches it on.
+step jq --exit-status '[.. | objects | select(.automerge? == true)] == []' renovate.json
 # The Helm chart: lint, render, validate, unit tests and its agreement with the mock, in a script
 # of its own because it loops over Kubernetes versions and values files.
 step sh scripts/chart.sh

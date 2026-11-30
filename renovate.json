@@ -1,8 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to be set up on GitHub.",
-    "Every update is a pull request that runs ci and e2e. A lane only decides who merges: GitHub, once both required checks are green (automerge), or a person.",
+    "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to exist on GitHub first.",
+    "Every update is a pull request that runs ci and e2e. A lane is a label: 'automerge-lane' marks what GitHub is meant to merge by itself once both checks are green, everything else a person merges.",
+    "Automerge is OFF: no rule sets it, so a person merges in both lanes today. docs/pipeline.md, 'Switching automerge on', says what has to be true first and what to change here.",
     "Rules further down win over rules further up."
   ],
   "extends": [
@@ -13,8 +14,7 @@
   "timezone": "Europe/Tallinn",
   "minimumReleaseAge": "7 days",
   "separateMinorPatch": true,
-  "platformAutomerge": true,
-  "automergeType": "pr",
+  "automerge": false,
   "rebaseWhen": "behind-base-branch",
   "prHourlyLimit": 2,
   "prConcurrentLimit": 4,
@@ -33,18 +33,18 @@
   },
   "packageRules": [
     {
-      "description": "Automerge: a new digest of a pinned tag, and the first pinning of a reference.",
+      "description": "Automerge lane: a new digest of a pinned tag, and the first pinning of a reference.",
       "matchUpdateTypes": ["digest", "pin", "pinDigest"],
-      "automerge": true
+      "labels": ["dependencies", "automerge-lane"]
     },
     {
-      "description": "Automerge: patch updates of libraries, of the Gradle wrapper and of the base images in the Dockerfile.",
+      "description": "Automerge lane: patch updates of libraries, of the Gradle wrapper and of the base images in the Dockerfile.",
       "matchManagers": ["gradle", "gradle-wrapper", "dockerfile"],
       "matchUpdateTypes": ["patch"],
-      "automerge": true
+      "labels": ["dependencies", "automerge-lane"]
     },
     {
-      "description": "Automerge: minor updates of what only builds and tests: the test libraries by name (the Gradle manager does not tell a test dependency from a runtime one), Gradle plugins, the Gradle wrapper.",
+      "description": "Automerge lane: minor updates of what only builds and tests: the test libraries by name (the Gradle manager does not tell a test dependency from a runtime one), Gradle plugins, the Gradle wrapper.",
       "matchPackageNames": [
         "org.spockframework:spock-core",
         "org.apache.groovy:groovy",
@@ -53,21 +53,21 @@
         "org.bouncycastle:bcpkix-jdk18on"
       ],
       "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
+      "labels": ["dependencies", "automerge-lane"]
     },
     {
       "matchManagers": ["gradle"],
       "matchDepTypes": ["plugin"],
       "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
+      "labels": ["dependencies", "automerge-lane"]
     },
     {
       "matchManagers": ["gradle-wrapper"],
       "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
+      "labels": ["dependencies", "automerge-lane"]
     },
     {
-      "description": "Review: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
+      "description": "Review lane: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
       "matchPackageNames": [
         "io.javalin:javalin",
         "io.javalin.community.openapi:javalin-openapi-plugin",
@@ -77,31 +77,31 @@
       "groupName": "javalin"
     },
     {
-      "description": "Review: actions. A file under .github/workflows is pushed by a person, so nothing there merges by itself, a digest included.",
+      "description": "Review lane: actions. A file under .github/workflows is pushed by a person, so nothing there is in the automerge lane, a digest included.",
       "matchManagers": ["github-actions"],
-      "semanticCommitType": "ci",
-      "automerge": false
+      "labels": ["dependencies"],
+      "semanticCommitType": "ci"
     },
     {
-      "description": "Review: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
+      "description": "Review lane: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
       "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
-      "addLabels": ["test-pki"],
-      "automerge": false
+      "labels": ["dependencies"],
+      "addLabels": ["test-pki"]
     },
     {
-      "description": "Review: a major update is labelled and never merges by itself.",
+      "description": "Review lane: a major update is labelled and is never in the automerge lane.",
       "matchUpdateTypes": ["major"],
-      "addLabels": ["major"],
-      "automerge": false
+      "labels": ["dependencies"],
+      "addLabels": ["major"]
     },
     {
-      "description": "Review: SK's client, in a group of its own, never merges by itself and does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
+      "description": "Review lane: SK's client, in a group of its own, never in the automerge lane, and it does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
       "matchPackageNames": ["ee.sk.mid:mid-rest-java-client"],
+      "labels": ["dependencies"],
       "groupName": "sk-client",
       "addLabels": ["sk-client"],
       "separateMinorPatch": false,
-      "minimumReleaseAge": null,
-      "automerge": false
+      "minimumReleaseAge": null
     }
   ]
 }
