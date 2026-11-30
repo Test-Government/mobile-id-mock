@@ -59,6 +59,9 @@ chart_name=mobile-id-mock
 # The chart as a registry knows it: an OCI artifact whose tag is the chart's version.
 chart_image=${charts#oci://}/$chart_name
 platforms="linux/amd64 linux/arm64"
+# The BuildKit that builds what is published, by version and digest: without it buildx starts
+# whatever moby/buildkit:buildx-stable-1 is on the day. Renovate raises it (renovate.json).
+buildkit=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 source_url=https://github.com/Test-Government/mobile-id-mock
 out=build/publish
 
@@ -216,7 +219,7 @@ if [ "$mode" = candidate ]; then
 
     step "build the image for $platforms and push it by digest, without a tag"
     created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    docker buildx create --name publish --driver docker-container > /dev/null
+    docker buildx create --name publish --driver docker-container --driver-opt "image=$buildkit" > /dev/null
     # The runtime stage runs nothing, so linux/arm64 needs no emulation: it is the same jar on
     # the arm64 base image.
     docker buildx build --builder publish --platform "$(printf '%s' "$platforms" | tr ' ' ',')" \

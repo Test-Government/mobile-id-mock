@@ -18,6 +18,11 @@
 # - the jobs that run the branch's own gate have a read-only token; only the publishing jobs
 #   can write packages, and they run on main or on a tag of main, never on a branch.
 #
+# The publishing jobs install devbox by version and by the checksum of its binary, not "latest".
+# Renovate proposes a new version (renovate.json); the checksum beside it is replaced by a person
+# in the same pull request, here and in demo-drift.yml: scripts/publish-test.sh holds the four
+# uses to one version and one checksum.
+#
 # Only in Test-Government/mobile-id-mock: a fork has this file too, and a push to its main must
 # neither run the gate here nor try to publish. Every job's condition says so, and the script
 # checks it again.
@@ -70,6 +75,8 @@ jobs:
         with:
           enable-cache: false
           refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
 
       - name: publish the candidate
         env:
@@ -98,6 +105,8 @@ jobs:
         with:
           enable-cache: false
           refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
 
       - name: release the candidate of the tagged commit
         env:

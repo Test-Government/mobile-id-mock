@@ -260,6 +260,8 @@ then_calls "$full_candidate" "candidate: gate, build by digest, scan both platfo
 expect 0 "^e2e chart=mobile-id-mock-$dev.tgz runs=$made_up:sha-$short@$digest login=somebody:made-up-token\$" \
     "candidate: what is installed is the package that is pushed, it runs the pushed digest, and the node gets the job's login" \
     cat "$STATE/calls"
+expect 0 ' --driver-opt image=moby/buildkit:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}( |$)' \
+    "candidate: the builder is a BuildKit named by version and digest" grep -- '^docker buildx create' "$STATE/calls"
 expect 0 'push-by-digest=true' "candidate: the build pushes by digest and names no tag" grep -- '^docker buildx build' "$STATE/calls"
 untagged() {
     if grep -E -- '^docker buildx build.* (--tag|-t) ' "$STATE/calls"; then
@@ -405,13 +407,15 @@ no_test_inputs() {
 }
 expect 0 'no test input' "gate: neither scripts/publish.sh nor a workflow gives the DEMO gate a test input" no_test_inputs
 
-# --- no cache where something is published, DEMO is asked or an issue is written -------------
+# --- no cache, and a named devbox, where something is published, DEMO is asked or an issue written
 #
 # From the text of the two workflows that install devbox themselves (the gate's jobs are the
 # organisation's shared job, whose token only reads). devbox-install-action restores two
 # caches unless told otherwise: the Nix store (enable-cache) and the devbox CLI (refresh-cli).
 # A cache of the repository is written by other jobs, so each use of the action here has to
 # say `enable-cache: false` and `refresh-cli: true`, and no step may call actions/cache.
+# The same uses name the devbox they install: a version and the checksum of its binary, which
+# the action compares only when it installs and not when it restores the CLI from a cache.
 
 # no_cache FILE...: fails, naming the use, when a use of the action in FILE lacks either line.
 no_cache() {
@@ -432,6 +436,43 @@ no_cache() {
         END { close_use(); if (!bad) print uses + 0 " use(s) of devbox-install-action, none with a cache"; exit bad }
     ' "$@"
 }
+
+# pinned FILE...: fails unless every use of the action names a devbox version and the checksum
+# of its binary, and all of them the same two.
+pinned() {
+    awk '
+        function close_use() {
+            if (!use) return
+            uses++
+            if (version == "" || sum == "") { bad = 1; print file ": the use of devbox-install-action at line " use " lacks devbox-version x.y.z or sha256-checksum" }
+            pins[version " " sum] = 1
+            use = 0
+        }
+        FNR == 1 { close_use(); file = FILENAME }
+        /^ *#/ { next }
+        /^ *- / { close_use() }
+        /uses: *jetify-com\/devbox-install-action@/ { use = FNR; version = ""; sum = ""; next }
+        use && /^ *devbox-version: *[0-9]+\.[0-9]+\.[0-9]+ *$/ { version = $2 }
+        use && /^ *sha256-checksum: *[a-f0-9]+ *(#.*)?$/ && length($2) == 64 { sum = $2 }
+        END {
+            close_use()
+            for (pin in pins) { n++; last = pin }
+            if (n > 1) { bad = 1; print "the uses of devbox-install-action name " n " different pairs of version and checksum" }
+            if (!bad) { split(last, pair, " "); print uses + 0 " use(s) of devbox-install-action, all with devbox " pair[1] " and one checksum" }
+            exit bad
+        }
+    ' "$@"
+}
+
+expect 0 '^4 use\(s\) of devbox-install-action, all with devbox [0-9.]+ and one checksum$' \
+    "workflows: the same jobs install devbox by one version and the checksum of its binary" \
+    pinned .github/workflows/publish.yml .github/workflows/demo-drift.yml
+sed '/^ *sha256-checksum:/d' .github/workflows/publish.yml > "$work/publish-no-checksum.yml"
+expect 1 'publish-no-checksum.yml: the use of devbox-install-action at line [0-9]+ lacks' \
+    "workflows: and the check fails for a use without the checksum" pinned "$work/publish-no-checksum.yml"
+sed 's/^\( *devbox-version:\) .*/\1 0.0.1/' .github/workflows/demo-drift.yml > "$work/demo-drift-other.yml"
+expect 1 'name 2 different pairs of version and checksum' \
+    "workflows: or when one workflow is raised and the other is not" pinned .github/workflows/publish.yml "$work/demo-drift-other.yml"
 
 expect 0 '^4 use\(s\) of devbox-install-action, none with a cache$' \
     "workflows: the jobs that publish, ask DEMO or write the issue restore no cache" \

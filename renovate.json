@@ -31,6 +31,23 @@
   "kubernetes": {
     "managerFilePatterns": ["/^e2e/test-pki\\.yaml$/"]
   },
+  "customManagers": [
+    {
+      "description": "The devbox CLI that the workflows' own jobs install (devbox-version of devbox-install-action). Only the version: the sha256-checksum beside it is not something Renovate can look up.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["devbox-version: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "jetify-com/devbox",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "The BuildKit image that builds what is published (scripts/publish.sh), by version and digest.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/publish\\.sh$/"],
+      "matchStrings": ["buildkit=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "Automerge lane: a new digest of a pinned tag, and the first pinning of a reference.",
@@ -103,6 +120,21 @@
       "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
       "labels": ["dependencies"],
       "addLabels": ["test-pki"]
+    },
+    {
+      "description": "Review lane: the devbox CLI of the workflows' own jobs. The pull request changes devbox-version only, in files a person pushes, and the jobs fail until the checksum is changed with it.",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["jetify-com/devbox"],
+      "labels": ["dependencies"],
+      "semanticCommitType": "ci",
+      "prBodyNotes": [
+        "`sha256-checksum` beside every `devbox-version` has to change in this pull request, by hand, in each workflow: it is the SHA-256 of the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release. `devbox run ci` holds the workflows to one version and one checksum; only a job that installs devbox shows whether the checksum is that version's."
+      ]
+    },
+    {
+      "description": "Review lane: BuildKit, a new digest of its tag included. No check of a pull request builds with it: only the publishing job does.",
+      "matchPackageNames": ["moby/buildkit"],
+      "labels": ["dependencies"]
     },
     {
       "description": "Review lane: a major update is labelled and is never in the automerge lane.",
