@@ -67,6 +67,16 @@
       "labels": ["dependencies", "automerge-lane"]
     },
     {
+      "description": "Spock is built for one Groovy line and says which in its version (2.4-groovy-5.0): only versions for the Groovy line in build.gradle.kts are proposed. Groovy's next major and the Spock built for it are raised together, by a person, who changes this pattern in the same pull request.",
+      "matchPackageNames": ["org.spockframework:spock-core"],
+      "allowedVersions": "/-groovy-5\\.0$/"
+    },
+    {
+      "description": "Off: version updates of the tools in devbox.json. Each is asked for as @latest and devbox.lock holds the version in use; the lock file maintenance pull request raises them, in the review lane. Without this rule a pull request per tool would replace 'latest' with a version number.",
+      "matchManagers": ["devbox"],
+      "enabled": false
+    },
+    {
       "description": "Review lane: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
       "matchPackageNames": [
         "io.javalin:javalin",
