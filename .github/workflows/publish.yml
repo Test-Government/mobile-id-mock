@@ -63,10 +63,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the tags, to see what is released; main's history, for the DEMO gate
 
-      # No cache: what this job installs goes into what it publishes.
+      # No cache, neither of the Nix store (enable-cache) nor of the devbox CLI (refresh-cli):
+      # what this job installs goes into what it publishes, and a cache of this repository is
+      # written by jobs that run a pull request's code.
       - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
         with:
           enable-cache: false
+          refresh-cli: true
 
       - name: publish the candidate
         env:
@@ -90,9 +93,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # main, to see that the tag is on it, and for the DEMO gate
 
+      # No cache, as in `candidate`.
       - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
         with:
           enable-cache: false
+          refresh-cli: true
 
       - name: release the candidate of the tagged commit
         env:

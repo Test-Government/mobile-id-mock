@@ -42,7 +42,7 @@ GitHub.
 | `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
 | `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
 | `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; without `--test` it fails on every one of its test inputs; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
-| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
+| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; from the text of the workflows, that no job written here restores a cache; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
 | `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
 | `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile is written and skipped (README, "Known gaps") |
 
@@ -240,6 +240,12 @@ secret is configured anywhere: every job uses the token GitHub gives the run.
 to the DEMO gate, to the two registry logins and the kind node's pull secret, and to
 `gh release create`: the build, the scan, helm, crane and kind do not inherit it. They can still
 read the registry login the job made, which is what they push and pull with.
+
+Caches: the jobs written here, which are the two that publish and the two of the DEMO check,
+restore none, neither the Nix store nor the devbox CLI. A cache of the repository is written by
+other jobs, among them the gate's own, which runs whatever was merged; a job that publishes,
+asks DEMO or writes the issue installs its tools afresh. The gate's jobs (`ci`, `e2e`) are the
+organisation's shared job and do use the cache; their token only reads.
 
 **What these controls do not hold.** An account that can write to the repository can push a
 branch with a workflow of its own that asks for `packages: write`, and publish from it whatever

@@ -3,7 +3,8 @@
 # versions (scripts/version.sh), the switch that keeps scripts/publish.sh from publishing, and
 # the order and the refusals of scripts/publish.sh itself, in a made-up repository with the
 # switch open and stand-ins for docker, crane, helm, gh and the scripts it calls.
-# Last, a look at the text of scripts/e2e.sh: no Gradle call where E2E_CHART is set.
+# Last, three looks at text: no test input for the DEMO gate in publish.sh or a workflow, no
+# cache in the workflows' own jobs, and in scripts/e2e.sh no Gradle call where E2E_CHART is set.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -403,6 +404,44 @@ no_test_inputs() {
     echo "no test input"
 }
 expect 0 'no test input' "gate: neither scripts/publish.sh nor a workflow gives the DEMO gate a test input" no_test_inputs
+
+# --- no cache where something is published, DEMO is asked or an issue is written -------------
+#
+# From the text of the two workflows that install devbox themselves (the gate's jobs are the
+# organisation's shared job, whose token only reads). devbox-install-action restores two
+# caches unless told otherwise: the Nix store (enable-cache) and the devbox CLI (refresh-cli).
+# A cache of the repository is written by other jobs, so each use of the action here has to
+# say `enable-cache: false` and `refresh-cli: true`, and no step may call actions/cache.
+
+# no_cache FILE...: fails, naming the use, when a use of the action in FILE lacks either line.
+no_cache() {
+    awk '
+        function close_use() {
+            if (!use) return
+            uses++
+            if (!(off && fresh)) { bad = 1; print file ": the use of devbox-install-action at line " use " may restore a cache" }
+            use = 0
+        }
+        FNR == 1 { close_use(); file = FILENAME }
+        /^ *#/ { next }
+        /actions\/cache/ { bad = 1; print FILENAME ":" FNR ": " $0 }
+        /^ *- / { close_use() }
+        /uses: *jetify-com\/devbox-install-action@/ { use = FNR; off = 0; fresh = 0; next }
+        use && /^ *enable-cache: *false *$/ { off = 1 }
+        use && /^ *refresh-cli: *true *$/ { fresh = 1 }
+        END { close_use(); if (!bad) print uses + 0 " use(s) of devbox-install-action, none with a cache"; exit bad }
+    ' "$@"
+}
+
+expect 0 '^4 use\(s\) of devbox-install-action, none with a cache$' \
+    "workflows: the jobs that publish, ask DEMO or write the issue restore no cache" \
+    no_cache .github/workflows/publish.yml .github/workflows/demo-drift.yml
+sed 's/^\( *\)refresh-cli: true$/\1refresh-cli: false/' .github/workflows/publish.yml > "$work/publish-cli-cache.yml"
+expect 1 'publish-cli-cache.yml: the use of devbox-install-action at line [0-9]+ may restore a cache' \
+    "workflows: and the check fails for a job that takes the devbox CLI from a cache" no_cache "$work/publish-cli-cache.yml"
+sed 's/^\( *\)enable-cache: false$/\1enable-cache: true/' .github/workflows/demo-drift.yml > "$work/demo-drift-cache.yml"
+expect 1 'demo-drift-cache.yml: the use of devbox-install-action at line [0-9]+ may restore a cache' \
+    "workflows: or the Nix store" no_cache "$work/demo-drift-cache.yml"
 
 # --- no Gradle beside the publishing token ---------------------------------------------------
 #
