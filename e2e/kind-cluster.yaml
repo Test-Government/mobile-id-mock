@@ -1,8 +1,12 @@
 # The cluster of scripts/e2e.sh: one node, with the node ports the script calls from the host
 # published on loopback. The node image is written out, by tag and digest, so that the Kubernetes
-# version of the cluster changes by a commit and not with the kind binary: it is the default
-# image of kind 0.33.0, the version in devbox.lock, and the two are raised together (kind's
-# release notes name the image of each release).
+# version of the cluster changes by a commit and not with the kind binary.
+#
+# It is the default node image of the kind version named on the next line, which is the kind of
+# devbox.lock: `devbox run ci` fails when the two differ (scripts/chart.sh). No tool raises the
+# image. Whoever raises kind (the lock file) takes the image and digest that kind's release
+# notes name for that release, and changes both lines here in the same pull request.
+# kind-version: 0.33.0
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:

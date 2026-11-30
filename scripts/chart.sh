@@ -83,6 +83,18 @@ step "the image ends the JVM when it is out of memory"
 grep '^ENTRYPOINT \["java", "-XX:+ExitOnOutOfMemoryError", ' Dockerfile \
     || fail "the Dockerfile's ENTRYPOINT does not start the JVM with -XX:+ExitOnOutOfMemoryError"
 
+step "the node image of the e2e cluster is written for the kind in devbox.lock"
+# e2e/kind-cluster.yaml pins a node image and says which kind release it is the default of. kind
+# comes from devbox.lock, and nothing but this keeps the two together.
+kind_locked=$(jq --raw-output '.packages["kind@latest"].version // ""' devbox.lock)
+kind_pinned=$(sed -n 's/^# kind-version: \([0-9.]*\)$/\1/p' e2e/kind-cluster.yaml)
+[ -n "$kind_locked" ] || fail "devbox.lock has no version of kind"
+[ "$kind_pinned" = "$kind_locked" ] \
+    || fail "devbox.lock has kind $kind_locked, e2e/kind-cluster.yaml pins the node image of kind '$kind_pinned': take the image kind's release notes name for $kind_locked and change both lines there"
+grep -Eq '^    image: kindest/node:v[0-9.]+@sha256:[a-f0-9]{64}$' e2e/kind-cluster.yaml \
+    || fail "e2e/kind-cluster.yaml does not pin the node image by tag and digest"
+printf 'kind %s\n' "$kind_locked"
+
 step "ci/ holds the gate's overlays and nothing else"
 expected=$(for v in $variants; do printf '%s\n' "$chart/ci/$v-values.yaml"; done | sort)
 found=$(find "$chart/ci" -type f ! -name ct.yaml | sort)
