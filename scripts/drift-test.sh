@@ -1,7 +1,8 @@
 #!/bin/sh
 # Tests of the verdict and the publishing gate, part of `devbox run ci`: scripts/drift-verdict.sh
-# in a made-up repository, scripts/drift-gate.sh against made-up verdicts and runs, and
-# scripts/demo-drift.sh in a copy whose ./gradlew is a stand-in. No network, no DEMO, no GitHub.
+# in a made-up repository, scripts/drift-gate.sh against made-up verdicts and runs,
+# scripts/demo-drift.sh in a copy whose ./gradlew is a stand-in, and scripts/drift-issue.sh with a
+# stand-in for gh. No network, no DEMO, no GitHub.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -449,6 +450,148 @@ expect 0 "exit 1, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict broken, r
     "demo-drift: a probe that threw is a red run with a verdict file" called STUB_RESULT='{"outcome":"broken"}' STUB_EXIT=1
 expect 0 "exit 1, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict broken, report: no report" \
     "demo-drift: a probe that wrote nothing is a red run with a verdict file" called STUB_EXIT=1
+
+# --- scripts/drift-issue.sh -----------------------------------------------------------------
+#
+# With a stand-in for gh that keeps the body it is given ($ISSUE_STUB/body) and what it was asked
+# to do ($ISSUE_STUB/calls); `gh issue list` answers with $ISSUE_STUB/open, the open issue's
+# number, when there is one. The report and the verdict file are text from outside: whatever
+# they hold, the issue's Markdown is the script's.
+
+mkdir -p "$work/issue-bin"
+cat > "$work/issue-bin/gh" << 'STAND_IN'
+#!/bin/sh
+echo "$1 $2" >> "$ISSUE_STUB/calls"
+case "$1 $2" in
+    "issue list") [ ! -f "$ISSUE_STUB/open" ] || cat "$ISSUE_STUB/open" ;;
+    "label create") ;;
+    "issue create" | "issue comment")
+        while [ $# -gt 0 ]; do
+            [ "$1" != --body-file ] || cp "$2" "$ISSUE_STUB/body"
+            shift
+        done
+        ;;
+    *) echo "gh stand-in: unexpected: $*" >&2; exit 64 ;;
+esac
+STAND_IN
+chmod +x "$work/issue-bin/gh"
+ISSUE_STUB=$work/issue
+export ISSUE_STUB
+
+# issue VERDICT-JSON [OPEN-ISSUE]: runs the script for a verdict file and $work/report.txt.
+issue() {
+    rm -rf "$ISSUE_STUB" "$work/issue-dir"
+    mkdir -p "$ISSUE_STUB" "$work/issue-dir"
+    printf '%s\n' "$1" > "$work/issue-dir/verdict.json"
+    [ ! -f "$work/report.txt" ] || cp "$work/report.txt" "$work/issue-dir/report.txt"
+    [ -z "${2:-}" ] || printf '%s\n' "$2" > "$ISSUE_STUB/open"
+    PATH="$work/issue-bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock GITHUB_RUN_ID=7 \
+        sh scripts/drift-issue.sh "$work/issue-dir" > /dev/null || return 1
+    tr '\n' ',' < "$ISSUE_STUB/calls"
+    printf '\n'
+}
+
+# The body as Markdown reads it, written here a second time and independently of the script: a
+# code block opens at a line of three or more backticks and `text`, and closes at the first line
+# that is nothing but as many backticks or more, indented by at most three spaces. Prints what
+# stands outside the block, and how many lines stand inside.
+outside_the_block() {
+    awk '
+        !inside && !closed && /^```+text$/ { fence = length($0) - 4; inside = 1; next }
+        inside {
+            line = $0
+            sub(/^ ? ? ?/, "", line)
+            sub(/ *$/, "", line)
+            if (line ~ /^`+$/ && length(line) >= fence) { inside = 0; closed = 1 } else inner++
+            next
+        }
+        { print }
+        END { print "lines in the block: " inner + 0; if (inside) print "THE BLOCK IS NOT CLOSED" }
+    ' "$ISSUE_STUB/body"
+}
+
+# nothing_escapes: the made-up report below ends where the script ends it, and none of what it
+# and the verdict file tried to write stands outside the block as Markdown.
+nothing_escapes() {
+    outside_the_block > "$work/outside"
+    if grep -n -e '@nobody' -e '<img' -e 'example.invalid/escaped' -e 'NOT CLOSED' "$work/outside"; then
+        return 1
+    fi
+    grep -c 'Nothing is published while this issue is open' "$work/outside"
+    grep 'lines in the block' "$work/outside"
+}
+
+drift_verdict='{"verdict":"drift","checkedAt":"2027-01-14T04:17:00Z","commit":"1111111111111111111111111111111111111111","fixturesTree":"2222222222222222222222222222222222222222","demoVersion":"Version: 1","requests":14,"drift":["version","certificate-ok"]}'
+
+printf 'case version: the body differs\n' > "$work/report.txt"
+expect 0 "issue list,label create,issue create," "issue: drift, and none is open: the label and the issue are created" issue "$drift_verdict"
+expect 0 "lines in the block: 2" "issue: the report stands in a code block" nothing_escapes
+# shellcheck disable=SC2016 # the backticks are Markdown's
+expect 0 '| DEMO | `Version: 1` |' "issue: with DEMO's version line" cat "$ISSUE_STUB/body"
+# shellcheck disable=SC2016 # the backticks are Markdown's
+expect 0 '| Cases that differ | `version, certificate-ok` |' "issue: and the cases that differ" cat "$ISSUE_STUB/body"
+expect 0 "issue list,issue comment," "issue: drift, and one is open: the report is a comment on it" issue "$drift_verdict" 12
+
+# A report that tries to end the block and write Markdown after it: fences of three, four and
+# five backticks, indented and followed by spaces, tildes, and what it would like to say.
+# shellcheck disable=SC2016 # the backticks are the made-up report's
+{
+    printf 'case version: the body differs\n'
+    printf '```\n@nobody one\n````\n@nobody two\n   `````   \n@nobody three\n~~~\n@nobody four\n'
+    printf '<img src="https://example.invalid/escaped">\n[a link](https://example.invalid/escaped)\n'
+} > "$work/report.txt"
+expect 0 "issue list,label create,issue create," "issue: a report with code fences of its own" issue "$drift_verdict"
+expect 0 "lines in the block: 12" "issue: the whole of it stays inside the block, whatever fences it has" nothing_escapes
+expect 0 '``````text' "issue: the block's fence is one backtick longer than the report's longest" cat "$ISSUE_STUB/body"
+
+awk 'BEGIN { while (n++ < 100) printf "`"; print ""; print "@nobody five" }' > "$work/report.txt"
+expect 0 "issue list,label create,issue create," "issue: a report with a run of a hundred backticks" issue "$drift_verdict"
+expect 0 "lines in the block: 3" "issue: its backticks are replaced and the block holds" nothing_escapes
+
+printf 'one\033[31m\rtwo\000three\n' > "$work/report.txt"
+expect 0 "issue list,label create,issue create," "issue: a report with control characters" issue "$drift_verdict"
+expect 0 'one[31mtwothree' "issue: they are dropped" cat "$ISSUE_STUB/body"
+
+# A verdict file whose values try the same, through the table.
+printf 'case version: the body differs\n' > "$work/report.txt"
+# shellcheck disable=SC2016 # the backticks are the made-up value's
+hostile=$(jq --compact-output --null-input \
+    '{verdict: "drift", checkedAt: "now | @nobody", commit: "c` @nobody `", fixturesTree: "<img src=x>",
+      demoVersion: "Version: 1 | @nobody\n\n# heading ` <img src=x> [a](https://example.invalid/escaped)", drift: ["a|b", "c`d"]}')
+expect 0 "issue list,label create,issue create," "issue: a verdict file with Markdown in its values" issue "$hostile"
+expect 0 "lines in the block: 2" "issue: the report's block is as it was" outside_the_block
+# shellcheck disable=SC2016 # the backticks are Markdown's
+expect 0 '| DEMO | `Version: 1 ? ?nobody  ? heading ? ?img src=x? ?a?(https://example.invalid/escaped)` |' \
+    "issue: every character that could end the code span or the cell is replaced" cat "$ISSUE_STUB/body"
+# shellcheck disable=SC2016 # the backticks are Markdown's
+expect 0 '| Cases that differ | `a?b, c?d` |' "issue: in the names of the cases too" cat "$ISSUE_STUB/body"
+# shellcheck disable=SC2016 # the backticks are Markdown's
+escaped_values() {
+    # A value stands in a code span, and nothing inside a code span is Markdown: outside the
+    # spans and the block, the body must not have what the values held.
+    outside_the_block | sed 's/`[^`]*`//g' > "$work/outside"
+    if grep -n -e 'nobody' -e 'img' -e 'example.invalid/escaped' -e 'heading' "$work/outside"; then
+        return 1
+    fi
+    echo "nothing outside the code spans"
+}
+expect 0 "nothing outside the code spans" "issue: and what the values held stands in code spans only" escaped_values
+
+rm -f "$work/report.txt"
+expect 0 "issue list,label create,issue create," "issue: drift without a report file" issue "$drift_verdict"
+expect 0 "no report file" "issue: says that there is none" cat "$ISSUE_STUB/body"
+
+match_verdict='{"verdict":"match","checkedAt":"2027-01-14T04:17:00Z | @nobody","commit":"c","fixturesTree":"t","drift":[]}'
+expect 0 "issue list," "issue: a match, and none is open: nothing is written" issue "$match_verdict"
+expect 0 "issue list,issue comment," "issue: a match, and one is open: a comment, and the issue stays open" issue "$match_verdict" 12
+# shellcheck disable=SC2016 # the backticks are Markdown's
+expect 0 'The scheduled check of `2027-01-14T04:17:00Z ? ?nobody` matched' "issue: with the time as a code span" cat "$ISSUE_STUB/body"
+none() {
+    issue "$1"
+    [ ! -e "$ISSUE_STUB/calls" ] && echo "gh was not called"
+}
+expect 0 "gh was not called" "issue: no verdict: nobody is told" none '{"verdict":"no-verdict"}'
+expect 1 "none of match, drift, no-verdict" "issue: a verdict it does not know fails" issue '{"verdict":"broken"}'
 
 if [ "$failures" -ne 0 ]; then
     printf '\ndrift-test: %s case(s) failed\n' "$failures" >&2
