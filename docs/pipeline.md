@@ -4,10 +4,11 @@ From a pull request to an image somebody rolls out. The aim: a dependency update
 all of it without a person, the checks are what decides, and green means it is safe to roll out
 in a cluster.
 
-**None of it has run.** Every workflow and every script that needs Docker, a registry, GitHub's
-API or SK's DEMO was written and linted in a place that has none of them. [The end of this
-page](#what-this-pipeline-has-not-done-even-once) lists what that covers. And **publishing is
-closed**: the pipeline is complete and publishes nothing ([below](#publishing-is-closed)).
+**Only the checks of a pull request have run.** Every workflow and every script that needs a
+registry, GitHub's API or SK's DEMO was written and linted in a place that has none of them.
+[The end of this page](#what-this-pipeline-has-not-done-even-once) lists what that covers. And
+**publishing is closed**: the pipeline is complete and publishes nothing
+([below](#publishing-is-closed)).
 
 ## The parts
 
@@ -352,14 +353,13 @@ own `e2e` run then has to pass with the `OK` flows on.
 
 ## What this pipeline has not done even once
 
-Everything that is not `devbox run ci`. Until a person pushes this branch, opens the pull
-request and merges it, none of the following has happened, and each first time may fail for a
-reason nobody has seen. In the order in which it will first happen:
+Everything that is not a check of a pull request. None of the following has happened, and
+each first time may fail for a reason nobody has seen. In the order in which it will first
+happen:
 
-- `devbox run e2e`: an image built from the `Dockerfile`, the Grype scan, kind with the pinned
-  node image, the namespace refusing a privileged pod, the chart installed, `helm test`,
-  upgrade, rollback, the PKI stopped. The mock's graceful stop in a pod.
-- The checks `ci / ci` and `e2e / ci` reporting on a pull request. Being required: not yet set.
+- In `devbox run e2e`: the `OK` flows and the checks of the certificate, which are switched
+  off. The mock's graceful stop in a pod.
+- The checks `ci / ci` and `e2e / ci` being required: not yet set.
 - Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
 - `demo-drift.yml`: a scheduled run, DEMO answering a GitHub runner at all (and what its first
   answer looks like when it does not), a verdict uploaded, also from a run that broke, the
@@ -377,5 +377,9 @@ reason nobody has seen. In the order in which it will first happen:
   a build, chart `x.y.z`, the draft release.
 - `openssl` from `devbox.json` in the `OK` flows of `e2e`.
 
-What has run, in a container without Docker: `devbox run ci` with every step named above, and
-the stop of the mock on a signal sent to the jar.
+What has run: `devbox run ci` with every step named above, in a container without Docker and
+as the check `ci / ci`, and with it the stop of the mock on a signal sent to the jar; and
+`devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows switched off:
+an image built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node
+image, the namespace refusing a privileged pod, the chart installed, `helm test`, the failure
+accounts, request validation, upgrade, rollback, the PKI stopped.

@@ -73,5 +73,5 @@ chart for it can promise, and each has an obvious, wrong way out.
   `scripts/chart.sh`, "the chart's environment is the mock's", "version and appVersion are the
   mock's version", "the default user is the image's".
 - A session is unknown to a pod that did not create it, on a cluster: `scripts/e2e.sh`, "helm
-  upgrade, then helm rollback", which has not run.
+  upgrade, then helm rollback".
 - The whole list the chart is held to: `helm/mobile-id-mock/CRITERIA.md`.

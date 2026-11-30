@@ -63,9 +63,11 @@ docker build -t mobile-id-mock:local .
 docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
 ```
 
-**Neither line has run from this repository.** The gate lints the `Dockerfile` (hadolint) and
-builds no image from it; what is said below is what the file asks for, not what an image was seen
-to do.
+**The second line has not run from this repository.** The gate lints the `Dockerfile`
+(hadolint) and builds no image from it; `devbox run e2e` builds one and runs it in a pod of the
+chart ([On Kubernetes](#on-kubernetes)), where it is seen to start as user 65532 with a read-only
+root file system. The rest of what is said below is what the file asks for, not what an image
+was seen to do.
 
 - The process is the JVM, as user 65532 (not root), listening on 8080 (`PORT`). No shell takes part.
 - The root file system may be read-only. The mock writes no file; the JVM needs a writable `/tmp`.
@@ -164,8 +166,8 @@ finding with a published fix fails; what was accepted, until when and why is in
 [kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
 installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
 `helm test`, and then asks the mock through a node port: health and version, one session per
-failure account, request validation, an upgrade and a rollback, and the PKI stopped. **It has
-not run anywhere**: it needs a Docker daemon, and the first run is the pull request's.
+failure account, request validation, an upgrade and a rollback, and the PKI stopped. It needs
+a Docker daemon; the `e2e` workflow runs it on every pull request.
 
 Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind `OK_FLOW` in
 [`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 0: they cannot pass until the test PKI has
@@ -490,19 +492,20 @@ without a verdict ends like one that matched.
 - **No way to add users** beyond the 22 accounts.
 - **No published image or chart**: [Publishing is closed](#publishing-is-closed). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
-- **The pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) only
-  `devbox run ci` has: no workflow, no image build, no scan, no publish, no Renovate run. The
-  list is at the end of that page.
+- **Most of the pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
+  only the two checks of a pull request have, `devbox run ci` and `devbox run e2e`: no DEMO
+  check, no candidate, no publish, no release, no Renovate run. The list is at the end of that
+  page.
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
 - **The scheduled DEMO check has not run.** The workflow and its scripts are written and tested
   against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
   whether DEMO answers one. One differing run counts as drift: nothing but the person who reads
   the issue tells a change of DEMO from one odd answer of a shared service.
-- **Never run on a cluster.** `scripts/e2e.sh` builds the image and installs the chart on a kind
-  cluster, and it has not run yet, so nothing has shown that the image starts under the chart's
-  security settings. Its `OK` flows are switched off until the test PKI issues Mobile-ID
-  certificates. What the chart itself lacks is in its
+- **On a cluster without `OK` flows, and on kind only.** `scripts/e2e.sh` builds the image and
+  installs the chart on a kind cluster, where the image starts under the chart's security
+  settings. Its `OK` flows and its checks of the certificate are switched off until the test PKI
+  issues Mobile-ID certificates, and have not run. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same
