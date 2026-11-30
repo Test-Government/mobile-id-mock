@@ -60,7 +60,7 @@ ties the two together.
    candidate job, which needs `id-token: write` and a decision on who verifies.
 11. **The publishing workflow is this repository's own.** *Instead:* a reusable one in the
     organisation's `.github`, once a second repository needs the same.
-12. **Publishing is closed by a constant, `OK_FLOW` in `scripts/ok-flow.sh`**, the same one that
+12. **Publishing is switched by a constant, `OK_FLOW` in `scripts/ok-flow.sh`**, the same one that
     puts the `OK` flows and the certificate checks into `e2e`. *Instead:* a repository variable,
     which an owner can flip without a pull request and without those checks running.
 13. **The Renovate configuration is this repository's own**, with runtime patch updates in the

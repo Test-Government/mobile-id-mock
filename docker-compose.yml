@@ -37,7 +37,7 @@ services:
     environment:
       # The PKI's management API, called by the mock only.
       PKI_BASE_URL: http://eid-test-pki:8082
-      # The issuing CA for Mobile-ID certificates. The PKI image above does not have it: see the README.
+      # The issuing CA for Mobile-ID certificates. The PKI image above has to have it: see the README.
       PKI_CA: community-eidq2021e
     ports:
       - "127.0.0.1:8080:8080" # http://localhost:8080/mid-api for a relying party on the host

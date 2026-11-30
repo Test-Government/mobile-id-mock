@@ -92,7 +92,7 @@ esac
 
 . scripts/ok-flow.sh
 if [ "$OK_FLOW" != 1 ]; then
-    closed="publishing is CLOSED (OK_FLOW=0 in scripts/ok-flow.sh): the e2e run cannot show an OK flow with certificates of the test PKI, so nothing is published. README, \"Publishing is closed\"."
+    closed="publishing is CLOSED (OK_FLOW=0 in scripts/ok-flow.sh): the e2e run shows no OK flow with certificates of the test PKI, so nothing is published. README, \"Nothing is published yet\"."
     if [ "$mode" = release ]; then
         fail "$closed A tag cannot release while it is."
     fi

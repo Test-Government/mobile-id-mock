@@ -17,8 +17,9 @@ import java.time.Duration
  * <p>The certificates of the tests are built from those profiles ({@link TestCerts#fromProfile}), so
  * reading the profile of such a certificate and getting the same profile back is a round trip: it
  * proves that the reader and the builder agree on everything a profile holds, and nothing about DEMO.
- * The comparison with DEMO that matters is the pending one: a leaf of ee-eid-test-pki, which the mock
- * serves outside the tests, against DEMO's profile.
+ * The comparison with DEMO that matters is the last case: a leaf of ee-eid-test-pki, which the mock
+ * serves outside the tests, against DEMO's profile. It needs a PKI to ask and runs where there is one
+ * ({@code MID_PKI_BASE_URL}: scripts/e2e.sh sets it to the PKI of its cluster).
  */
 class CertificateProfileSpec extends Specification {
 
@@ -79,8 +80,8 @@ class CertificateProfileSpec extends Specification {
     }
 
     @Requires(value = { System.getenv("MID_PKI_BASE_URL") },
-            reason = "PENDING: ee-eid-test-pki has no Mobile-ID issuer and no mobileid leaf profile. Once it has, run with MID_PKI_BASE_URL (and MID_PKI_CA) set.")
-    def "PENDING: a certificate of ee-eid-test-pki has the profile of DEMO's in #name (#type), the issuer's own aside"() {
+            reason = "needs an ee-eid-test-pki with a Mobile-ID issuer to ask for a leaf: set MID_PKI_BASE_URL to its management API (and MID_PKI_CA, if the issuer is not community-eidq2021e).")
+    def "a certificate of ee-eid-test-pki has the profile of DEMO's in #name (#type), the issuer's own aside"() {
         given:
         def who = Persona.EIDQ_2021E.onMock
         def pki = new EidTestPkiCertificateProvider(System.getenv("MID_PKI_BASE_URL"), System.getenv("MID_PKI_CA") ?: "community-eidq2021e", Duration.ofSeconds(30))

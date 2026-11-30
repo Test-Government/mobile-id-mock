@@ -45,8 +45,8 @@ tested against a stub of the management API.
 - Whether a relying party can validate a certificate is decided by how the PKI is deployed, not by
   the mock.
 - The certificate profile is the PKI's to get right. The comparison with DEMO's profile is in
-  `CertificateProfileSpec` and is skipped while the PKI has no Mobile-ID issuer (`README.md`,
-  "Known gaps").
+  `CertificateProfileSpec` and runs where there is a PKI to ask (`scripts/e2e.sh`); a build
+  without one skips it (`README.md`, "Known gaps").
 
 ## Evidence
 

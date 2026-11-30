@@ -7,8 +7,8 @@ in a cluster.
 **Only the checks of a pull request have run.** Every workflow and every script that needs a
 registry, GitHub's API or SK's DEMO was written and linted in a place that has none of them.
 [The end of this page](#what-this-pipeline-has-not-done-even-once) lists what that covers. And
-**publishing is closed**: the pipeline is complete and publishes nothing
-([below](#publishing-is-closed)).
+**nothing has been published**: the switch is open, and no commit of `main` has become a
+candidate yet ([below](#nothing-is-published-yet)).
 
 ## The parts
 
@@ -43,9 +43,9 @@ GitHub.
 | `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
 | `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
 | `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; without `--test` it fails on every one of its test inputs; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
-| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; from the text of the workflows, that no job written here restores a cache and that each installs the same devbox, named by version and checksum; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
+| `scripts/publish-test.sh` | the versions are formed as documented; the switch stands at 0 or 1; publishing is closed while it is off, in a made-up repository whatever it is here; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; from the text of the workflows, that no job written here restores a cache and that each installs the same devbox, named by version and checksum; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
 | `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
-| `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile is written and skipped (README, "Known gaps") |
+| `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile needs a PKI to ask and is skipped here: `devbox run e2e` makes it |
 | `git diff --exit-code -- docs/openapi.json` | the committed OpenAPI document is the one the build writes from the annotations in the code |
 
 **`devbox run e2e`** needs Docker. It builds the image from the `Dockerfile` for the machine's
@@ -56,8 +56,11 @@ for with `--dry-run=server`, is turned down by that profile), so that "the chart
 admitted" says something. It proves that the image starts as the chart runs it (not root,
 read-only root file system), that `helm test` passes, that the mock answers from outside the pod
 (health, version, one flow per failure account, request validation), that an upgrade and a
-rollback work, and that the mock stays up and says so when the PKI is gone. With `OK_FLOW=1` it
-also proves an `OK` flow and the certificate behind it: the chain, OCSP, the profile.
+rollback work, and that the mock stays up and says so when the PKI is gone. It also proves an
+`OK` flow for signing and for authentication and the certificate behind it: its chain under the
+PKI's CA and root, the OCSP answer, and the profile of a PKI leaf against DEMO's. That part is
+switched by `OK_FLOW` in `scripts/ok-flow.sh`, which is 1; at 0 it is left out, and nothing is
+published.
 
 What it installs is in its log ("the pod runs …"): the image it built, loaded into the node and
 never pulled; or, when `scripts/publish.sh` calls it, a packaged chart with that package's own
@@ -353,20 +356,24 @@ Then, in one pull request here:
 | Making the two packages public after the first push | a new package on ghcr.io may come out private. The first `candidate` then pushes both, fails with a message that names each private package, and writes no tag; an owner makes them public (the package's settings), and the next push publishes |
 | Reading an `sk-drift` issue, the harvest, closing the issue | whether DEMO changed is a judgement |
 | Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
-| Opening publishing (`OK_FLOW`) | it needs a test PKI that can issue Mobile-ID certificates |
+| Closing publishing, or opening it again (`OK_FLOW`) | a pull request, whose own `e2e` run has to pass with the line it changes |
 | Repairing a failed publish | a re-run publishes nothing by rule: a new commit, or the next version's tag |
 | Raising the test PKI image | its tags cannot be ordered by a tool |
 | Raising kind and its node image | the two change together, by a person, in one pull request |
 | The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
 
-## Publishing is closed
+## Nothing is published yet
 
-`OK_FLOW=0` in `scripts/ok-flow.sh`. "The mock is never wrong" has three thirds: API, signing,
-certificates. The test PKI cannot issue Mobile-ID certificates, so the certificate third cannot
-be shown on a cluster, and nothing is published without it: `candidate` ends green having
-published nothing, and a tag fails. The README says what has to become true
-("Publishing is closed"). The switch is one line in one file, changed by a pull request whose
-own `e2e` run then has to pass with the `OK` flows on.
+`OK_FLOW=1` in `scripts/ok-flow.sh`: the switch is open. "The mock is never wrong" has three
+thirds: API, signing, certificates. The certificate third is shown on a cluster, by the `OK`
+flows of `scripts/e2e.sh` with certificates of a test PKI that issues Mobile-ID certificates,
+and nothing is published without it: while the switch is 0, `candidate` ends green having
+published nothing, and a tag fails. The switch is one line in one file, changed by a pull
+request whose own `e2e` run then has to pass.
+
+No commit of `main` has become a candidate so far. The README says what the first one waits for
+("Nothing is published yet"): a test PKI image with the Mobile-ID issuer pinned for `e2e`, a
+fresh match of the DEMO check, and the two packages made public after the first push.
 
 ## What is not in the pipeline
 
@@ -387,8 +394,8 @@ Everything that is not a check of a pull request. None of the following has happ
 each first time may fail for a reason nobody has seen. In the order in which it will first
 happen:
 
-- In `devbox run e2e`: the `OK` flows and the checks of the certificate, which are switched
-  off. The mock's graceful stop in a pod.
+- In `devbox run e2e`: the `OK` flows and the checks of the certificate, which no run of the
+  script has made. The mock's graceful stop in a pod.
 - The checks `ci / ci` and `e2e / ci` being required: not yet set.
 - Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
 - In the jobs written here: devbox installed by version and checksum, without a cache. Whether
@@ -412,7 +419,7 @@ happen:
 
 What has run: `devbox run ci` with every step named above, in a container without Docker and
 as the check `ci / ci`, and with it the stop of the mock on a signal sent to the jar; and
-`devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows switched off:
+`devbox run e2e` as the check `e2e / ci`, on a GitHub runner, while its `OK` flows were switched off:
 an image built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node
 image, the namespace refusing a privileged pod, the chart installed, `helm test`, the failure
 accounts, request validation, upgrade, rollback, the PKI stopped.

@@ -19,7 +19,7 @@ nodes:
         listenAddress: 127.0.0.1
         protocol: TCP
       # The test PKI (e2e/test-pki.yaml): OCSP, the management API, CA certificates and CRLs.
-      # Read only by the part of the script that is switched off (E2E_OK_FLOW).
+      # Called by the script's checks of the certificate, after the OK flows.
       - containerPort: 31081
         hostPort: 18081
         listenAddress: 127.0.0.1

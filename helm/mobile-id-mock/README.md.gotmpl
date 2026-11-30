@@ -19,8 +19,8 @@ Licence: MIT, the licence of the repository this chart is part of.
   digest. A chart from a checkout defaults to
   `ghcr.io/test-government/mobile-id-mock:v<appVersion>`, and a version that ends in `-SNAPSHOT`
   never has an image: name one with `image.repository`, `image.tag` and, better,
-  `image.digest`. No image and no chart is published yet (the repository's README, "Publishing
-  is closed").
+  `image.digest`. No image and no chart is published yet (the repository's README, "Nothing
+  is published yet").
 - **A PKI that issues Mobile-ID certificates** for an `OK` flow. The repository's README says
   under "Run with the test PKI" what works without one.
 
@@ -144,9 +144,8 @@ image:
 - A published chart, release or not, has its image's digest as the default of `image.digest`.
 - The values are a contract. A key that is renamed or removed is named in the notes of the
   release that does it.
-- Nothing is published yet, neither the image nor the chart: publishing is closed (the
-  repository's README, "Publishing is closed"). The chart is installed from a checkout of the
-  repository.
+- Nothing is published yet, neither the image nor the chart (the repository's README,
+  "Nothing is published yet"). The chart is installed from a checkout of the repository.
 
 ## Values
 

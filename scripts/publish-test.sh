@@ -1,8 +1,8 @@
 #!/bin/sh
 # Tests of what can be tested of publishing without a registry, part of `devbox run ci`: the
-# versions (scripts/version.sh), the switch that keeps scripts/publish.sh from publishing, and
-# the order and the refusals of scripts/publish.sh itself, in a made-up repository with the
-# switch open and stand-ins for docker, crane, helm, gh and the scripts it calls.
+# versions (scripts/version.sh), the switch (scripts/ok-flow.sh) as the repository has it and
+# both ways in a made-up repository, and the order and the refusals of scripts/publish.sh
+# itself, there, with stand-ins for docker, crane, helm, gh and the scripts it calls.
 # Last, three looks at text: no test input for the DEMO gate in publish.sh or a workflow, no
 # cache in the workflows' own jobs, and in scripts/e2e.sh no Gradle call where E2E_CHART is set.
 set -eu
@@ -343,14 +343,31 @@ expect 1 "a candidate is a commit of main" "candidate: refused on a branch" publ
 expect 1 "this runs in the publishing workflow only" "candidate: refused outside a workflow" publish candidate GITHUB_ACTIONS=
 then_calls "" "candidate: and none of these got as far as the gate"
 
-# A release. The candidate it needs: the tag sha-<commit> and the chart of the same commit.
+# The switch closed, whatever scripts/ok-flow.sh of this repository says today: the made-up
+# repository's file says 0 for these cases, and 1 again after them.
+printf 'OK_FLOW=0\n' > "$sandbox/scripts/ok-flow.sh"
+registry
+expect 0 'Nothing was published: publishing is CLOSED \(OK_FLOW=0' "switch: closed, a candidate publishes nothing and ends well" publish candidate
+then_calls "" "switch: closed, a candidate does not get as far as the gate or the registry"
 candidate_exists() {
     registry
     has "$made_up@$digest" "$digest"
     has "$made_up:sha-$short" "$digest"
     has "$made_up_chart:$dev" "$made_up:sha-$short@${1:-$digest}"
 }
+candidate_exists
+expect 1 'publishing is CLOSED.*A tag cannot release' "switch: closed, a tag fails, though its candidate exists" publish release
+then_calls "" "switch: closed, a release does not get as far as the gate or the registry"
+printf 'OK_FLOW=2\n' > "$sandbox/scripts/ok-flow.sh"
+registry
+expect 0 'Nothing was published: publishing is CLOSED' "switch: any value but 1 is closed" publish candidate
+then_calls "" "switch: and nothing is called"
+printf 'OK_FLOW=1\n' > "$sandbox/scripts/ok-flow.sh"
+registry
+expect 0 "Published a candidate" "switch: open again, the same push publishes" publish candidate
 
+# A release. The candidate it needs (candidate_exists): the tag sha-<commit> and the chart of
+# the same commit.
 candidate_exists
 expect 0 "Released \`v1.2.3\`" "release: released" publish release
 then_calls "drift-gate,login,scan linux/amd64,scan linux/arm64,tag v1.2.3,anonymous image,chart-package,push,anonymous chart,release" \

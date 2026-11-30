@@ -4,8 +4,8 @@ How a version is set, what is published under which name, and how an owner relea
 pipeline around it is in [pipeline.md](pipeline.md); the decision and its alternative in
 [ADR 0009](adr/0009-candidates-from-main-releases-by-tag.md).
 
-**Nothing is published today**: publishing is closed ([pipeline.md](pipeline.md#publishing-is-closed)).
-This page describes what happens once it is open.
+**Nothing has been published yet** ([pipeline.md](pipeline.md#nothing-is-published-yet)).
+This page describes what happens from the first candidate on.
 
 ## The version
 
