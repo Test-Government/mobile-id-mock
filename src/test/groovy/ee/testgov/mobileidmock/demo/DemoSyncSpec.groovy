@@ -19,7 +19,8 @@ import java.time.LocalDate
  * Requests go out one at a time, half a second apart, and never more than the budget below; a service
  * that does not answer, or is not reached, aborts the run without a verdict ({@link CaseRunner.Unavailable}).
  * Every run leaves a report for a person and a result for a program under {@code build/reports}
- * ({@link SyncOutcome}), also a run that throws: its result is {@code broken}.
+ * ({@link SyncOutcome}), also a run that throws: its result is {@code broken}. On a CI machine it runs
+ * only for the scheduled workflow ({@link DemoGuard}).
  */
 @Requires({ System.getProperty("demo.mode") })
 class DemoSyncSpec extends Specification {
@@ -32,6 +33,7 @@ class DemoSyncSpec extends Specification {
 
     def "DEMO answers as the fixtures say"() {
         given:
+        DemoGuard.check(System.getenv())
         boolean harvest = System.getProperty("demo.mode") == "harvest"
         boolean full = harvest || System.getProperty("demo.scope") == "full"
         String only = System.getProperty("demo.case")

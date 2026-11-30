@@ -74,6 +74,8 @@ tasks.test {
 //   ./gradlew demoSync -Pscope=full    the same for every case
 //   ./gradlew demoSync -Pmode=harvest  send every case and rewrite the fixtures (raw answers, reduced to placeholders) and demo-version.txt
 //   ... -Pcase=<name>                  that one case only (and the version)
+// On a CI machine (CI or GITHUB_ACTIONS set) the probe refuses unless scripts/demo-drift.sh started it
+// (demo/DemoGuard): a build job or a pull request's job that names this task calls nothing.
 tasks.register<Test>("demoSync") {
     description = "Compares SK's Mobile-ID DEMO with the fixtures (or harvests them with -Pmode=harvest)."
     group = "verification"
