@@ -1,11 +1,15 @@
 #!/bin/sh
 # The cluster half of the gate: `devbox run e2e`. Needs a Docker daemon; kind, kubectl, helm,
-# curl and jq come from devbox.json.
+# curl, jq and, for the OK flows, openssl come from devbox.json.
 #
 # It builds the image from the Dockerfile, scans it for known vulnerabilities
 # (scripts/image-scan.sh), creates a kind cluster, runs ee-eid-test-pki in it
 # (e2e/test-pki.yaml), installs the chart into a namespace that enforces the Pod Security
 # "restricted" profile, and then asks the mock from outside the pod, through a node port.
+#
+# The image it builds is for the machine's own platform and is loaded into the node under the
+# name mobile-id-mock:e2e, which the install is told to run and never to pull. e2e/values.yaml
+# says nothing about the image; what a run installs is printed ("the pod runs …").
 #
 #   E2E_OK_FLOW=1   also run the OK flows and the checks of the certificate (chain, OCSP,
 #                   profile). The default is OK_FLOW in scripts/ok-flow.sh, which is 0, and it
@@ -14,9 +18,17 @@
 #                   gaps"). The variable can switch the checks on for one run; it cannot switch
 #                   them off once scripts/ok-flow.sh has them on, because publishing rests on
 #                   them from then on.
-#   E2E_IMAGE       an image that exists already, as the Docker daemon knows it (name:tag or
-#                   name@sha256:…): it is installed in place of a build from the Dockerfile.
-#                   scripts/publish.sh passes the image it has pushed.
+#   E2E_CHART       a packaged chart (scripts/chart-package.sh) in place of helm/mobile-id-mock.
+#                   Nothing is built, scanned or loaded then: the package is installed with its
+#                   own default image, which is a digest in a registry, and the node pulls it.
+#                   scripts/publish.sh passes the package it is about to push, so that the
+#                   chart that is published is the file that was installed, and the image the
+#                   digest that ran.
+#   E2E_PULL_SECRET_FILE
+#                   with E2E_CHART: a Docker configuration file (auths) the node pulls that
+#                   image with. scripts/publish.sh always passes one, so that the install does
+#                   not depend on whether the package is public yet; that it is public is a
+#                   check of its own there, made without a login.
 #   E2E_KEEP=1      leave the cluster standing at the end, for a look around.
 #   E2E_CLUSTER     name of the kind cluster (default mid-e2e); an existing one is replaced.
 set -eu
@@ -25,12 +37,22 @@ cd "$(dirname "$0")/.."
 . scripts/ok-flow.sh
 E2E_OK_FLOW=${E2E_OK_FLOW:-$OK_FLOW}
 [ "$OK_FLOW" != 1 ] || E2E_OK_FLOW=1
-E2E_IMAGE=${E2E_IMAGE:-}
+E2E_CHART=${E2E_CHART:-}
+E2E_PULL_SECRET_FILE=${E2E_PULL_SECRET_FILE:-}
 E2E_KEEP=${E2E_KEEP:-0}
 cluster=${E2E_CLUSTER:-mid-e2e}
 
 image=mobile-id-mock:e2e
-chart=helm/mobile-id-mock
+if [ -n "$E2E_CHART" ]; then
+    [ -f "$E2E_CHART" ] || { printf 'e2e: FAILED: E2E_CHART is no file: %s\n' "$E2E_CHART" >&2; exit 1; }
+    [ -z "$E2E_PULL_SECRET_FILE" ] || [ -f "$E2E_PULL_SECRET_FILE" ] \
+        || { printf 'e2e: FAILED: E2E_PULL_SECRET_FILE is no file: %s\n' "$E2E_PULL_SECRET_FILE" >&2; exit 1; }
+    chart=$E2E_CHART
+else
+    [ -z "$E2E_PULL_SECRET_FILE" ] || { printf 'e2e: FAILED: E2E_PULL_SECRET_FILE is read only with E2E_CHART\n' >&2; exit 1; }
+    chart=helm/mobile-id-mock
+fi
+pull_secret=e2e-pull
 release=mid
 namespace=mid
 deployment=mobile-id-mock
@@ -44,6 +66,20 @@ work=$(mktemp -d)
 # The cluster's credentials stay in a file of this run and out of the user's own kubeconfig.
 KUBECONFIG=$work/kubeconfig
 export KUBECONFIG
+
+# What this run says about the image, as a values file beside e2e/values.yaml, which says
+# nothing about it. Without E2E_CHART: the image built below and loaded into the node, never
+# pulled, and with no digest to hold it to. With E2E_CHART: nothing, so that the package's own
+# default runs (repository, tag and digest as they were packaged), and at most the name of the
+# secret the node pulls it with.
+image_values=$work/image-values.yaml
+if [ -z "$E2E_CHART" ]; then
+    printf 'image:\n  repository: %s\n  tag: %s\n  pullPolicy: Never\n' "${image%:*}" "${image#*:}" > "$image_values"
+elif [ -n "$E2E_PULL_SECRET_FILE" ]; then
+    printf 'image:\n  pullSecrets:\n    - name: %s\n' "$pull_secret" > "$image_values"
+else
+    printf '{}\n' > "$image_values"
+fi
 
 step() {
     printf '\n== e2e: %s\n' "$*"
@@ -182,27 +218,31 @@ mock_log_since() {
 # --- the cluster -------------------------------------------------------------------------
 
 step "preflight"
-for tool in docker kind kubectl helm curl jq grype; do
+for tool in docker kind kubectl helm curl jq; do
     command -v "$tool" > /dev/null || fail "$tool is not on the PATH (docker is the machine's, the rest is devbox's)"
 done
 docker info > /dev/null || fail "no Docker daemon answers: this half of the gate cannot run here"
 
-if [ -n "$E2E_IMAGE" ]; then
-    step "take the image $E2E_IMAGE"
-    docker image inspect "$E2E_IMAGE" > /dev/null || docker pull "$E2E_IMAGE"
-    docker tag "$E2E_IMAGE" "$image"
-else
+if [ -z "$E2E_CHART" ]; then
+    command -v grype > /dev/null || fail "grype is not on the PATH (devbox has it)"
     step "build the image from the Dockerfile"
     docker build --tag "$image" .
-fi
 
-step "scan the image for known vulnerabilities"
-sh scripts/image-scan.sh "docker:$image"
+    step "scan the image for known vulnerabilities"
+    sh scripts/image-scan.sh "docker:$image"
+fi
 
 step "create the kind cluster $cluster"
 kind delete cluster --name "$cluster" > /dev/null 2>&1 || true
 kind create cluster --name "$cluster" --config e2e/kind-cluster.yaml --wait 180s
-kind load docker-image "$image" --name "$cluster"
+if [ -z "$E2E_CHART" ]; then
+    # An image built here, for one platform, whole in the Docker daemon. A published image is
+    # not loaded this way: it has several platforms, the daemon holds one of them, and
+    # `kind load docker-image` of such a partly present image fails with Docker's containerd
+    # image store. With E2E_CHART the node pulls the digest from the registry itself, as a
+    # cluster does.
+    kind load docker-image "$image" --name "$cluster"
+fi
 
 step "the namespaces and the test PKI"
 kubectl apply --filename e2e/namespaces.yaml
@@ -223,9 +263,32 @@ grep -q 'violates PodSecurity "restricted' "$work/control.out" \
     || { cat "$work/control.out" >&2; fail "the privileged pod was refused, but not by the restricted profile"; }
 grep 'violates PodSecurity' "$work/control.out"
 
+if [ -n "$E2E_PULL_SECRET_FILE" ]; then
+    step "the pull secret for a package that is still private"
+    kubectl --namespace "$namespace" create secret docker-registry "$pull_secret" \
+        --from-file=.dockerconfigjson="$E2E_PULL_SECRET_FILE"
+fi
+
 step "helm install --wait into that namespace"
 # A pod that breaks the profile is not created there, so the install would not become ready.
-helm install "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml --wait --timeout 180s
+helm install "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml --values "$image_values" \
+    --wait --timeout 180s
+installed=$(kubectl --namespace "$namespace" get deployment "$deployment" --output jsonpath='{.spec.template.spec.containers[0].image}')
+printf 'the pod runs %s\n' "$installed"
+if [ -n "$E2E_CHART" ]; then
+    # The package's default and nothing this script put in its place: what the package renders
+    # when nobody says anything about the image, which is how scripts/chart-package.sh checked
+    # it when it made the package.
+    helm template "$release" "$chart" --values e2e/values.yaml --show-only templates/deployment.yaml > "$work/default.yaml"
+    expected=$(sed -n 's/^ *image: //p' "$work/default.yaml")
+    [ "$installed" = "$expected" ] || fail "the pod runs '$installed', the package's default image is '$expected'"
+    printf '%s\n' "$installed" | grep -Eq '@sha256:[a-f0-9]{64}$' || fail "the package's default image has no digest: $installed"
+    # The node pulled it by that reference, and a reference with a digest is resolved by the
+    # digest: these are the bytes the package names, whatever its tag points to and whether or
+    # not that tag exists yet. What the node says it runs, for the log:
+    kubectl --namespace "$namespace" get pods --selector app.kubernetes.io/name=mobile-id-mock \
+        --output jsonpath='{.items[0].status.containerStatuses[0].imageID}{"\n"}'
+fi
 pod_is_sound "after the install"
 
 step "helm test"
@@ -341,7 +404,7 @@ step "helm upgrade, then helm rollback"
 # with the pod go its sessions: the README's "One pod".
 start_session signature 07
 before=$session
-helm upgrade "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml \
+helm upgrade "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml --values "$image_values" \
     --set config.COMPLETION_DELAY_MS=0 --wait --timeout 180s
 [ "$(helm status "$release" --namespace "$namespace" --output json | jq '.version')" = 2 ] || fail "the upgrade is not revision 2"
 pod_is_sound "after the upgrade"

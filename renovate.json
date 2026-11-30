@@ -105,11 +105,6 @@
       "automerge": false
     },
     {
-      "description": "Off: e2e/values.yaml names the image scripts/e2e.sh builds itself; there is nothing to look up.",
-      "matchFileNames": ["e2e/values.yaml"],
-      "enabled": false
-    },
-    {
       "description": "Review: a major update is labelled and never merges by itself.",
       "matchUpdateTypes": ["major"],
       "addLabels": ["major"],
