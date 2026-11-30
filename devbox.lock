@@ -787,6 +787,103 @@
         }
       }
     },
+    "openssl@latest": {
+      "last_modified": "2026-11-28T20:25:06Z",
+      "resolved": "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888#openssl",
+      "source": "devbox-search",
+      "version": "3.5.9",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/s75i5sazpi207i7gprkw7kgg23cvcv4j-openssl-3.5.9-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/i7lba6nlir3ajfhqmdnybawycmyfbi0j-openssl-3.5.9-man",
+              "default": true
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/q1i7iylmla7b1j0rkp79p32h92367fdb-openssl-3.5.9-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/in9j5dwslxlcm1a6g9i8vi48yn1mxwgd-openssl-3.5.9-doc"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/8sh2j70ar1al4spynnxca7mg03w9b3fc-openssl-3.5.9"
+            }
+          ],
+          "store_path": "/nix/store/s75i5sazpi207i7gprkw7kgg23cvcv4j-openssl-3.5.9-bin"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/xpf42mfw0y0x2rb76rbq36krphpdz954-openssl-3.5.9-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/3rc8d58dsvhjcacs4ycryk7cgq8fjy3w-openssl-3.5.9-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/lvhjv4i739had0ibswvl34cziba7a4r6-openssl-3.5.9-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/hc1vzq8xrwkg952y87jcj4jvmrji21fv-openssl-3.5.9-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/r50blh96sz7wxn87bklsp27ydfzh9iiq-openssl-3.5.9-doc"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/39xal23hc5zb3w1m40d7kjz1z4sdpdnp-openssl-3.5.9"
+            }
+          ],
+          "store_path": "/nix/store/xpf42mfw0y0x2rb76rbq36krphpdz954-openssl-3.5.9-bin"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/v2007j685wj08xxzdf54pr3xvbmrzdan-openssl-3.5.9-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/hhj7h5kv9z1d4zr3y1djwbilzm4jjlm3-openssl-3.5.9-man",
+              "default": true
+            },
+            {
+              "name": "debug",
+              "path": "/nix/store/3jsbp4q58q9xx3xrs654gas2h5d3jph5-openssl-3.5.9-debug"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/zsbf8mpsw357nk486p72k38j0lqsznq8-openssl-3.5.9-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/xad7s15rc0099rs5czil0p41ipair7zq-openssl-3.5.9-doc"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/riyapa7ii5bv910nr7gcdb5qz37371zw-openssl-3.5.9"
+            }
+          ],
+          "store_path": "/nix/store/v2007j685wj08xxzdf54pr3xvbmrzdan-openssl-3.5.9-bin"
+        }
+      }
+    },
     "renovate@latest": {
       "last_modified": "2026-11-22T18:15:35Z",
       "resolved": "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356#renovate",
