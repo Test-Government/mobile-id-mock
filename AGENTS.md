@@ -29,9 +29,10 @@ That is the half that needs Docker: `scripts/e2e.sh` builds the image and instal
 a kind cluster of its own, after scanning the image (`scripts/image-scan.sh`). An agent session
 without Docker cannot run it; say so, do not claim it.
 
-Both are required checks of a pull request (`ci / ci`, `e2e / ci`), and on `main` publishing
-waits for both. `docs/pipeline.md` has the whole pipeline; read it before changing a script it
-names. **None of it but `devbox run ci` has run**: a claim that a workflow, an image build, a
+Both report on a pull request (`ci / ci`, `e2e / ci`) and are meant to be required checks.
+Neither is required today: that is made so in the organisation's tofu, after each has reported
+once. On `main` publishing waits for both. `docs/pipeline.md` has the whole pipeline; read it
+before changing a script it names. **None of it but `devbox run ci` has run**: a claim that a workflow, an image build, a
 scan, a publish or a Renovate run works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
@@ -63,12 +64,17 @@ make a build pass.
 - **NEVER call SK's DEMO service**: not from a build, a test, a script or a session, and not "just
   once" to look at an answer. Only the Gradle task `demoSync` does. It runs in the scheduled
   workflow (`demo-drift.yml`, through `scripts/demo-drift.sh`, which refuses to run anywhere
-  else) or when a person decides to run it, never because an agent did. DEMO is shared with
-  everyone who integrates Mobile-ID.
+  else, in a fork and on a re-run) or when a person decides to run it, never because an agent
+  did. On a CI machine the probe refuses unless that script started it (`demo/DemoGuard`). DEMO
+  is shared with everyone who integrates Mobile-ID.
 - **Never run `scripts/publish.sh`, and never weaken what stands before it**: the switch
-  (`scripts/ok-flow.sh`), the DEMO gate (`scripts/drift-gate.sh`), "only the first attempt of a
-  push", "never write a tag twice". A change to one of them says in its pull request why
-  publishing is still safe, and `docs/pipeline.md` changes with it.
+  (`scripts/ok-flow.sh`), the DEMO gate (`scripts/drift-gate.sh`), "only this repository",
+  "only the first attempt of a push", "the tag `sha-<commit>` last", "never write a tag twice".
+  A change to one of them says in its pull request why publishing is still safe, and
+  `docs/pipeline.md` changes with it.
+- **A change under `demo/` in the tests closes publishing** until a run of the DEMO check has
+  been made with it: the verdict names the probe's code as well as the fixtures. Say so in the
+  pull request.
 - **An `sk-drift` issue is closed by a person.** Publishing is closed while one is open.
 - **A change of behaviour cites its source**: the name of the fixture that holds DEMO's answer, or
   the section of SK's document that describes it, as `MID-API §n`. Without either, the behaviour is the mock's own

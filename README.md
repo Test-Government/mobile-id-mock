@@ -181,8 +181,9 @@ a release, what stays manual, and what has not happened even once.
 
 In short, once publishing is open: every commit of `main` that passes `ci`, `e2e` and the DEMO
 gate is published as a candidate, image
-`ghcr.io/test-government/mobile-id-mock:sha-<short commit>` and a chart
+`ghcr.io/test-government/mobile-id-mock:sha-<7 digits of the commit>` and a chart
 `x.y.z-dev.…` at `oci://ghcr.io/test-government/charts/mobile-id-mock` that runs it by digest.
+The tag is written last, after that digest was scanned and installed on kind from that chart.
 An owner's tag `vx.y.z` gives that same digest the tag `vx.y.z`, without a build, and publishes
 chart `x.y.z`. There is no `latest`. Nothing is signed.
 
@@ -208,8 +209,11 @@ To open it, all of this has to be true:
 4. The scheduled DEMO check has a `match` for the fixtures of that commit that is at most
    8 days old, and no `sk-drift` issue is open. That gate is separate from the switch and stays
    in force afterwards.
-5. On GitHub, by an owner: `ci / ci` and `e2e / ci` are required checks of `main`; after the
-   first push, the two packages on ghcr.io are public.
+5. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
+   (`Test-Government/.github`) once each has reported, not by a click. They are not required
+   today.
+6. After the first push, an owner makes the two packages on ghcr.io public. That push fails
+   with a message that names them and publishes no candidate; the next one does.
 
 From that pull request on the `OK` flows are part of every `e2e` run and cannot be switched off
 from outside the file.
@@ -432,23 +436,30 @@ whole certificate profile, the issuer included.
 
 A workflow runs the check once a week (`.github/workflows/demo-drift.yml`,
 `scripts/demo-drift.sh`): the core cases, once, without a retry. It keeps the outcome as a
-verdict, `match`, `drift` or `no-verdict`, with the time, the commit, the git tree of the
-fixtures and DEMO's version line. A `drift` opens the issue labelled `sk-drift` with the report,
-or adds to the open one (`scripts/drift-issue.sh`). The run itself stays green for every
-verdict: a DEMO that changed, or did not answer, is not a defect of `main`.
+verdict, `match`, `drift`, `no-verdict` or `broken`, with the time, the commit, DEMO's version
+line and the git trees of the fixtures and of the probe's own code. A `drift` opens the issue
+labelled `sk-drift` with the report, or adds to the open one (`scripts/drift-issue.sh`). The run
+stays green for `match`, `drift` and `no-verdict`: a DEMO that changed, or did not answer, is
+not a defect of `main`. It is red, with the verdict `broken`, when the probe itself did not work.
 `scripts/drift-gate.sh` is what reads the verdicts before anything is published: it passes only
-when the newest verdict is a `match`, at most 8 days old, for the fixtures of the commit at
-hand, and no `sk-drift` issue is open. A run without a verdict is passed over.
+when the newest verdict is a `match`, at most 8 days old, for the fixtures and the probe of the
+commit at hand, and no `sk-drift` issue is open. Only a run that says `no-verdict` is passed
+over; a run that failed, or left nothing to read, closes the gate.
 
-The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment says.
+The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment
+says, and on a CI machine the probe refuses unless the scheduled workflow's script started it
+(`demo/DemoGuard`).
 
 It sends one request at a time, half a second apart, and refuses to send more than the worst case of
 the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice 72).
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
-not answer, or answers 5xx, aborts the run without a verdict. The report is
-`build/reports/demo-sync.txt`. Beside it, `demo-sync.json` says the same for a program: its
-`outcome` is `match`, `drift` or `no-verdict` (and `harvested` or `refused` for a harvest). The
-task's exit code cannot tell them apart: a run without a verdict ends like one that matched.
+not answer, or answers 5xx, aborts the run without a verdict, and so does a first request (the
+version line) that is answered with 403, 429, a redirect or an HTML page: that is something in
+front of DEMO. Later in a run such an answer is compared like any other and shows as drift. The
+report is `build/reports/demo-sync.txt`. Beside it, `demo-sync.json` says the same for a
+program: its `outcome` is `match`, `drift`, `no-verdict`, or `broken` when the probe threw (and
+`harvested` or `refused` for a harvest). The task's exit code cannot tell them apart: a run
+without a verdict ends like one that matched.
 
 ## Working on the mock
 
