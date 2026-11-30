@@ -3,6 +3,7 @@
 # versions (scripts/version.sh), the switch that keeps scripts/publish.sh from publishing, and
 # the order and the refusals of scripts/publish.sh itself, in a made-up repository with the
 # switch open and stand-ins for docker, crane, helm, gh and the scripts it calls.
+# Last, a look at the text of scripts/e2e.sh: no Gradle call where E2E_CHART is set.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -367,6 +368,39 @@ expect 1 "the DEMO gate refused: the newest verdict is 'drift'. A tag cannot rel
 then_calls "drift-gate" "release: and it did not log in"
 expect 1 "only Test-Government/mobile-id-mock publishes" "release: refused in a fork" publish release GITHUB_REPOSITORY=somebody/mobile-id-mock
 expect 1 "a re-run publishes nothing" "release: refused on a second attempt" publish release GITHUB_RUN_ATTEMPT=2
+
+# --- no Gradle beside the publishing token ---------------------------------------------------
+#
+# scripts/publish.sh calls scripts/e2e.sh with E2E_CHART while it holds the token that writes
+# the packages. Gradle runs the wrapper's jar, plugins and test dependencies as programs, so
+# e2e.sh may call it only where E2E_CHART is empty. This reads the text of the script and does
+# not run it: a line that names gradle has to stand in the `then` part of an
+# `if [ -z "$E2E_CHART" ]; then`, written exactly so, on a line of its own. Anything else that
+# names gradle fails, a guard written another way included.
+
+# gradle_without_chart FILE: fails, naming the lines, when FILE calls Gradle outside that guard.
+gradle_without_chart() {
+    # shellcheck disable=SC2016 # $0 is awk's, and $E2E_CHART is the text looked for
+    awk '
+        /^ *#/ { next }
+        /^ *(elif|else)( |$)/ { guard[depth] = 0 }
+        /^ *fi( |;|$)/ { depth-- }
+        /gradle/ {
+            calls++
+            guarded = 0
+            for (i = 1; i <= depth; i++) if (guard[i]) guarded = 1
+            if (!guarded) { bad = 1; print "Gradle outside the guard, line " FNR ": " $0 }
+        }
+        /^ *if / && !/; *fi *$/ { depth++; guard[depth] = ($0 ~ /^ *if \[ -z "\$E2E_CHART" \]; then *$/) }
+        END { if (!bad) print calls + 0 " Gradle call(s), none with E2E_CHART"; exit bad }
+    ' "$1"
+}
+
+expect 0 'Gradle call\(s\), none with E2E_CHART' "e2e: Gradle runs only where E2E_CHART is empty" gradle_without_chart scripts/e2e.sh
+# The same script with its guards taken out, to see that the check above can fail.
+# shellcheck disable=SC2016 # $E2E_CHART is the text looked for
+sed 's/^\( *\)if \[ -z "\$E2E_CHART" \]; then$/\1if true; then/' scripts/e2e.sh > "$work/e2e-unguarded.sh"
+expect 1 'Gradle outside the guard, line [0-9]+: .*gradlew' "e2e: and the check fails for the script without its guards" gradle_without_chart "$work/e2e-unguarded.sh"
 
 if [ "$failures" -ne 0 ]; then
     printf '\npublish-test: %s case(s) failed\n' "$failures" >&2

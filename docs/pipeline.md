@@ -41,7 +41,7 @@ GitHub.
 | `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
 | `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
 | `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run |
-| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, and that nothing is written twice or on a registry's unclear answer |
+| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, and that nothing is written twice or on a registry's unclear answer; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
 | `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
 | `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile is written and skipped (README, "Known gaps") |
 
@@ -166,7 +166,14 @@ step that fails ends the job, and what stands behind it has not happened:
 4. each of the two platforms of that digest is scanned;
 5. the chart `x.y.z-dev.…` is packaged with that digest as its default image, and that file is
    installed on kind by `scripts/e2e.sh`. The node pulls the digest from the registry, with the
-   job's own login, so that the install does not depend on whether the package is public yet;
+   job's own login, so that the install does not depend on whether the package is public yet.
+   **Gradle does not run in this step**, nor anywhere else in this job outside the image's
+   build container: the job holds the token that writes the packages, and Gradle would run its
+   wrapper's jar, every plugin and every test dependency beside it. The one part of
+   `scripts/e2e.sh` that needs Gradle, the comparison of a PKI leaf's profile with DEMO's, is
+   left out when the script is given a package: it reads the PKI and the fixtures, not the
+   chart or the image, and the `e2e` job of the same run, whose token only reads, has made it
+   for this commit;
 6. the same file is pushed as the chart;
 7. image and chart are fetched **without a login**. Both are tried before either fails the job,
    so one failed run names every package that is still private;

@@ -21,6 +21,8 @@
 #   E2E_CHART       a packaged chart (scripts/chart-package.sh) in place of helm/mobile-id-mock.
 #                   Nothing is built, scanned or loaded then: the package is installed with its
 #                   own default image, which is a digest in a registry, and the node pulls it.
+#                   Gradle does not run then either, so with E2E_OK_FLOW=1 the profile of
+#                   the certificate is not compared.
 #                   scripts/publish.sh passes the package it is about to push, so that the
 #                   chart that is published is the file that was installed, and the image the
 #                   digest that ran.
@@ -383,8 +385,21 @@ if [ "$E2E_OK_FLOW" = 1 ]; then
     grep -q 'Response verify OK' "$work/ocsp.txt" || fail "the OCSP answer does not verify"
 
     # The profile: the comparison of a PKI leaf with DEMO's, which the build skips as PENDING.
-    MID_PKI_BASE_URL=$pki_management MID_PKI_CA=$pki_ca \
-        ./gradlew test --rerun --tests '*CertificateProfileSpec'
+    #
+    # NO GRADLE WITH E2E_CHART. scripts/publish.sh calls this script with E2E_CHART while it
+    # holds the token that writes the published packages and a Docker login made with it, and
+    # Gradle runs the wrapper's jar, every plugin and every test dependency as programs of that
+    # process. Nothing is lost by it: the comparison asks the PKI for a leaf and reads the
+    # fixtures, so it says nothing about the chart or the image, and the `e2e` job of the same
+    # run (publish.yml: read-only token, no E2E_CHART, `candidate` needs it) has made it for
+    # this commit. scripts/publish-test.sh fails when a Gradle call here is not inside
+    # `if [ -z "$E2E_CHART" ]; then`.
+    if [ -z "$E2E_CHART" ]; then
+        MID_PKI_BASE_URL=$pki_management MID_PKI_CA=$pki_ca \
+            ./gradlew test --rerun --tests '*CertificateProfileSpec'
+    else
+        printf 'Not run with E2E_CHART: the profile of the certificate. No Gradle runs beside the publishing token.\n'
+    fi
 else
     step "OK flows: SWITCHED OFF (E2E_OK_FLOW=0)"
     printf 'Not run: the OK flows, the chain, OCSP and the profile of the certificate.\n'
