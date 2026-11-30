@@ -39,8 +39,18 @@
 #
 # Needs GH_TOKEN (the job's token: packages: write, actions: read, issues: read; for a release
 # also contents: write), GITHUB_ACTOR, GITHUB_REPOSITORY and Docker with buildx.
+#
+# GH_TOKEN is taken out of the environment before anything else runs, and given only to what
+# asks GitHub or the registry with it: the DEMO gate and `gh release create` in their own
+# environment, the two logins on their standard input, the kind node's pull secret as a file.
+# Nothing else this script starts has it in its environment: not the build, not the scan, not
+# helm, crane or kind. What the logins wrote into the runner's Docker and Helm configuration
+# is still there for them to read: the registry is what they are for.
 set -eu
 cd "$(dirname "$0")/.."
+
+token=${GH_TOKEN:-}
+unset GH_TOKEN
 
 repository=test-government/mobile-id-mock
 image=ghcr.io/test-government/mobile-id-mock
@@ -97,7 +107,7 @@ step "the event"
     || fail "the repository is '${GITHUB_REPOSITORY:-}': only Test-Government/mobile-id-mock publishes"
 [ "${GITHUB_EVENT_NAME:-}" = push ] || fail "the event is '${GITHUB_EVENT_NAME:-}': only a push publishes"
 [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] || fail "this is attempt ${GITHUB_RUN_ATTEMPT:-?} of the run: a re-run publishes nothing. Push a new commit, or tag the next version"
-[ -n "${GH_TOKEN:-}" ] || fail "GH_TOKEN is not set"
+[ -n "$token" ] || fail "GH_TOKEN is not set"
 [ -z "$(git status --porcelain)" ] || fail "the working tree differs from the commit"
 commit=$(git rev-parse HEAD)
 candidate_tag=$(sh scripts/version.sh candidate-tag)
@@ -130,7 +140,7 @@ mkdir -p "$out"
 
 step "the DEMO gate"
 gate=0
-sh scripts/drift-gate.sh > "$out/gate.log" 2>&1 || gate=$?
+GH_TOKEN=$token sh scripts/drift-gate.sh > "$out/gate.log" 2>&1 || gate=$?
 cat "$out/gate.log"
 case $gate in
     0) ;;
@@ -158,8 +168,8 @@ step "log in to ghcr.io"
 anonymous=$(mktemp -d)
 node_login=$(mktemp -d)
 trap 'rm -rf "$anonymous" "$node_login"' EXIT
-printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
-printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+printf '%s' "$token" | docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
+printf '%s' "$token" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
 # remote_digest REFERENCE: the digest a tag or a digest has in the registry, with the login;
 # nothing when the registry says there is no such manifest. "Never written twice" rests on
@@ -238,7 +248,7 @@ if [ "$mode" = candidate ]; then
     # public yet. That it is public is asked below, without a login.
     (
         umask 077
-        printf '%s:%s' "$GITHUB_ACTOR" "$GH_TOKEN" \
+        printf '%s:%s' "$GITHUB_ACTOR" "$token" \
             | jq --raw-input --slurp '{auths: {"ghcr.io": {auth: (. | @base64)}}}' > "$node_login/config.json"
     )
     E2E_CHART="$package" E2E_PULL_SECRET_FILE="$node_login/config.json" sh scripts/e2e.sh
@@ -316,7 +326,7 @@ else
         printf '### Known gaps and differences\n\nSee the README at this tag.\n'
     } > "$out/release-notes.md"
     # A draft: the facts are filled in, the words are a person's, who then publishes it.
-    gh release create "$tag" --repo "${GITHUB_REPOSITORY:?}" --verify-tag --draft \
+    GH_TOKEN=$token gh release create "$tag" --repo "${GITHUB_REPOSITORY:?}" --verify-tag --draft \
         --title "mobile-id-mock $version" --notes-file "$out/release-notes.md"
 
     summary "Released \`$tag\` of \`$commit\`:"

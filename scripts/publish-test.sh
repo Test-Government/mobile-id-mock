@@ -69,6 +69,7 @@ expect 1 'usage' "publish: a mode is required" sh scripts/publish.sh
 # A made-up repository: this publish.sh and version.sh, the switch set to 1, and stand-ins for
 # everything publish.sh calls. The stand-ins keep a registry as files under $STATE/refs and
 # write every call to $STATE/calls, so that a test can say what was done and in which order.
+# Each stand-in that finds GH_TOKEN in its environment says so in $STATE/token.
 # Nothing here reaches a registry, a cluster or GitHub.
 
 sandbox=$work/repo
@@ -84,6 +85,7 @@ printf 'build/\n' > "$sandbox/.gitignore"
 cat > "$sandbox/scripts/drift-gate.sh" << 'STAND_IN'
 #!/bin/sh
 echo "drift-gate" >> "$STATE/calls"
+[ -z "${GH_TOKEN:-}" ] || echo "drift-gate" >> "$STATE/token"
 case ${STUB_GATE:-0} in
     0) echo "drift-gate: PASSED" ;;
     refused) echo "drift-gate: REFUSED: the newest verdict is 'drift'." >&2; exit 10 ;;
@@ -94,12 +96,14 @@ STAND_IN
 cat > "$sandbox/scripts/image-scan.sh" << 'STAND_IN'
 #!/bin/sh
 echo "image-scan $*" >> "$STATE/calls"
+[ -z "${GH_TOKEN:-}" ] || echo "image-scan" >> "$STATE/token"
 [ ! -f "$STATE/scan-fails" ]
 STAND_IN
 cat > "$sandbox/scripts/chart-package.sh" << 'STAND_IN'
 #!/bin/sh
 # VERSION TAG DIGEST OUT_DIR: the "package" is a text file that says which image it runs.
 echo "chart-package $1 '$2' $3" >> "$STATE/calls"
+[ -z "${GH_TOKEN:-}" ] || echo "chart-package" >> "$STATE/token"
 mkdir -p "$4"
 echo "ghcr.io/test-government/mobile-id-mock:${2:-v$1}@$3" > "$4/mobile-id-mock-$1.tgz"
 STAND_IN
@@ -107,6 +111,7 @@ cat > "$sandbox/scripts/e2e.sh" << 'STAND_IN'
 #!/bin/sh
 login=$(jq --raw-output '.auths["ghcr.io"].auth | @base64d' "$E2E_PULL_SECRET_FILE")
 echo "e2e chart=$(basename "$E2E_CHART") runs=$(cat "$E2E_CHART") login=$login" >> "$STATE/calls"
+[ -z "${GH_TOKEN:-}" ] || echo "e2e" >> "$STATE/token"
 [ ! -f "$STATE/e2e-fails" ]
 STAND_IN
 
@@ -117,6 +122,7 @@ tool=$(basename "$0")
 who=
 [ -z "${DOCKER_CONFIG:-}" ] || who="anonymous "
 echo "$who$tool $*" >> "$STATE/calls"
+[ -z "${GH_TOKEN:-}" ] || echo "$tool $1" >> "$STATE/token"
 key() {
     printf '%s' "$1" | tr '/:@' '___'
 }
@@ -195,6 +201,7 @@ registry() {
     rm -rf "$STATE"
     mkdir -p "$STATE/refs"
     : > "$STATE/calls"
+    : > "$STATE/token"
 }
 
 has() {
@@ -233,6 +240,17 @@ then_calls() {
     fi
 }
 
+# then_token EXPECTED NAME: which of the stand-ins had GH_TOKEN in their environment in the last run.
+then_token() {
+    had_token=$(tr '\n' ',' < "$STATE/token" | sed 's/,$//')
+    if [ "$had_token" = "$1" ]; then
+        printf 'passed: %s\n' "$2"
+    else
+        printf 'FAILED: %s:\n    expected %s\n    was      %s\n' "$2" "$1" "$had_token"
+        failures=$((failures + 1))
+    fi
+}
+
 full_candidate="drift-gate,login,build,scan linux/amd64,scan linux/arm64,chart-package,e2e,push,anonymous image,anonymous chart,tag sha-$short"
 
 registry
@@ -249,6 +267,7 @@ untagged() {
     echo "no tag"
 }
 expect 0 'no tag' "candidate: the build is given no tag" untagged
+then_token "drift-gate" "candidate: the token is in the environment of the DEMO gate and of nothing else: not the build, the scan, the install, helm or crane"
 expect 0 "^$digest\$" "candidate: the tag is on the digest that was built" cat "$STATE/refs/$(printf '%s' "$made_up:sha-$short" | tr '/:@' '___')"
 
 registry
@@ -333,6 +352,7 @@ candidate_exists
 expect 0 "Released \`v1.2.3\`" "release: released" publish release
 then_calls "drift-gate,login,scan linux/amd64,scan linux/arm64,tag v1.2.3,anonymous image,chart-package,push,anonymous chart,release" \
     "release: nothing is built: the candidate's digest is scanned and tagged, chart x.y.z pushed, the release drafted"
+then_token "drift-gate,gh release" "release: the token is in the environment of the DEMO gate and of gh, which drafts the release, and of nothing else"
 expect 0 "^chart-package 1.2.3 '' $digest\$" "release: chart x.y.z runs the candidate's digest" cat "$STATE/calls"
 
 registry
