@@ -13,4 +13,10 @@
 # `devbox run ci` fails when an entry has no such line, and from the day after its date: the
 # entry is then removed, or looked at again and given another date. Leave `ignore: []` when the
 # list is empty.
-ignore: []
+ignore:
+  # until 2026-12-21: the flaw is in contrib/infback9 (inftree9.c), which is not built into this package's libz.so.1 (it has no inflateBack9), and the JVM inflates with the zlib inside its own libzip.so; the entry goes when the base image carries zlib 1.4
+  - vulnerability: CVE-2026-4738
+    package:
+      name: zlib
+      version: 1.3.2-r1
+      type: apk
