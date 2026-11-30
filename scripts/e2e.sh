@@ -209,13 +209,23 @@ kubectl apply --filename e2e/namespaces.yaml
 kubectl apply --filename e2e/test-pki.yaml
 kubectl --namespace pki rollout status deployment/eid-test-pki --timeout 300s
 
-step "helm install --wait into a namespace that enforces the restricted profile"
-helm install "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml --wait --timeout 180s \
-    2> "$work/install.err" || { cat "$work/install.err" >&2; fail "helm install"; }
-cat "$work/install.err" >&2
-if grep -i 'podsecurity' "$work/install.err"; then
-    fail "the install drew a Pod Security warning"
+step "the namespace refuses a pod that breaks the restricted profile"
+# The control for what follows: the mock's pod and the helm test pod are created in this
+# namespace, so each of them passed this admission. A namespace that enforced nothing would
+# let everything through, and "the chart meets the profile" would be said of no check at all.
+# Nothing is created: the API server is asked what it would do (--dry-run=server).
+if kubectl --namespace "$namespace" run pod-security-control --image example.invalid/none:0 --restart Never \
+    --privileged --dry-run=server > "$work/control.out" 2>&1; then
+    cat "$work/control.out" >&2
+    fail "the namespace $namespace admitted a privileged pod: it does not enforce the restricted profile"
 fi
+grep -q 'violates PodSecurity "restricted' "$work/control.out" \
+    || { cat "$work/control.out" >&2; fail "the privileged pod was refused, but not by the restricted profile"; }
+grep 'violates PodSecurity' "$work/control.out"
+
+step "helm install --wait into that namespace"
+# A pod that breaks the profile is not created there, so the install would not become ready.
+helm install "$release" "$chart" --namespace "$namespace" --values e2e/values.yaml --wait --timeout 180s
 pod_is_sound "after the install"
 
 step "helm test"

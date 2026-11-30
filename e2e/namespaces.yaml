@@ -1,7 +1,9 @@
 # The two namespaces of scripts/e2e.sh.
 #
-# The mock's namespace enforces the Pod Security "restricted" profile: the chart has to install
-# there without a refusal and without a warning.
+# The mock's namespace enforces the Pod Security "restricted" profile: a pod that breaks it is
+# not created there, so the chart's pods exist only if they meet it. The script first shows that
+# the namespace does refuse (a privileged pod, asked for with --dry-run=server). The warning is
+# for a person who reads the log; no check reads it.
 apiVersion: v1
 kind: Namespace
 metadata:
