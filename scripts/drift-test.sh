@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests of the verdict and the publishing gate, part of `devbox run ci`: scripts/drift-verdict.sh
-# and scripts/drift-gate.sh against made-up results and verdicts. No network, no DEMO, no GitHub.
+# in a made-up repository, scripts/drift-gate.sh against made-up verdicts and runs, and
+# scripts/demo-drift.sh in a copy whose ./gradlew is a stand-in. No network, no DEMO, no GitHub.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -30,23 +31,44 @@ expect() {
 }
 
 # --- scripts/drift-verdict.sh ---------------------------------------------------------------
+#
+# In a repository of its own, with one file where the fixtures are and one where the probe is:
+# the verdict is about committed files, and this checkout may have others being worked on.
+
+fixtures_dir=src/test/resources/demo
+probe_dir=src/test/groovy/ee/testgov/mobileidmock/demo
+made_up=$work/made-up
+mkdir -p "$made_up/scripts" "$made_up/$fixtures_dir" "$made_up/$probe_dir"
+cp scripts/drift-verdict.sh "$made_up/scripts/"
+printf 'a fixture\n' > "$made_up/$fixtures_dir/version.json"
+printf 'the probe\n' > "$made_up/$probe_dir/DemoCase.groovy"
+git -C "$made_up" init --quiet
+git -C "$made_up" add .
+git -C "$made_up" -c user.name=test -c user.email=test@example.invalid commit --quiet --message 'a made-up commit'
 
 result() {
     printf '%s\n' "$1" > "$work/result.json"
 }
 
 verdict_of() {
-    sh scripts/drift-verdict.sh "$work/result.json" "$1" "$work/verdict"
+    sh "$made_up/scripts/drift-verdict.sh" "$work/result.json" "$1" "$work/verdict"
 }
 
-tree=$(git rev-parse 'HEAD:src/test/resources/demo')
+# The file a run left, whatever the script's exit code was.
+verdict_file_of() {
+    rm -rf "$work/verdict"
+    verdict_of "$1" > /dev/null 2>&1 || true
+    cat "$work/verdict/verdict.json"
+}
 
 result '{"outcome":"match","mode":"check","scope":"core","requests":14,"demoVersion":"Version: 1","drift":[]}'
 expect 0 '"verdict": "match"' "verdict: a match" verdict_of 0
-expect 0 "\"fixturesTree\": \"$tree\"" "verdict: carries the tree of the committed fixtures" verdict_of 0
-expect 0 "\"commit\": \"$(git rev-parse HEAD)\"" "verdict: carries the commit" verdict_of 0
+expect 0 "\"fixturesTree\": \"$(git -C "$made_up" rev-parse "HEAD:$fixtures_dir")\"" "verdict: carries the tree of the committed fixtures" verdict_of 0
+expect 0 "\"probeTree\": \"$(git -C "$made_up" rev-parse "HEAD:$probe_dir")\"" "verdict: carries the tree of the committed probe" verdict_of 0
+expect 0 "\"commit\": \"$(git -C "$made_up" rev-parse HEAD)\"" "verdict: carries the commit" verdict_of 0
 expect 0 '"demoVersion": "Version: 1"' "verdict: carries DEMO's version line" verdict_of 0
 expect 1 "exit code 1" "verdict: a match the exit code contradicts is none" verdict_of 1
+expect 0 '"verdict": "broken"' "verdict: and the file says broken" verdict_file_of 1
 
 result '{"outcome":"drift","mode":"check","scope":"core","requests":14,"demoVersion":"Version: 2","drift":["version"]}'
 expect 0 '"verdict": "drift"' "verdict: drift, with the failing task it comes from" verdict_of 1
@@ -54,6 +76,10 @@ expect 1 "exit code 0" "verdict: drift from a task that passed is none" verdict_
 
 result '{"outcome":"no-verdict","mode":"check","scope":"core","requests":2,"drift":[]}'
 expect 0 '"verdict": "no-verdict"' "verdict: DEMO did not answer" verdict_of 0
+
+result '{"outcome":"broken","mode":"check","scope":"core","requests":3,"drift":[],"error":"java.lang.NullPointerException: no version"}'
+expect 1 "the probe threw: java.lang.NullPointerException: no version" "verdict: a probe that threw is broken" verdict_of 1
+expect 0 '"reason": "the probe threw: java.lang.NullPointerException: no version"' "verdict: and the file says why" verdict_file_of 1
 
 result '{"outcome":"match","mode":"check","scope":"full","requests":72,"demoVersion":"Version: 1","drift":[]}'
 expect 0 '"verdict": "match"' "verdict: every case is a proof as well" verdict_of 0
@@ -69,21 +95,36 @@ expect 1 "outcome 'fine'" "verdict: an unknown outcome is none" verdict_of 0
 
 result 'not json'
 expect 1 "not a JSON object" "verdict: a result that cannot be read" verdict_of 0
+expect 0 '"verdict": "broken"' "verdict: and the file says broken" verdict_file_of 0
 
 rm -f "$work/result.json"
 expect 1 "no result file" "verdict: no result file (the probe broke)" verdict_of 1
+expect 0 '"verdict": "broken"' "verdict: and the file says broken" verdict_file_of 1
 
-# --- scripts/drift-gate.sh ------------------------------------------------------------------
+result '{"outcome":"match","mode":"check","scope":"core","requests":14,"demoVersion":"Version: 1","drift":[]}'
+printf 'the probe, being changed\n' > "$made_up/$probe_dir/DemoCase.groovy"
+expect 1 "differs from the commit" "verdict: a probe that is not the committed one proves nothing" verdict_of 0
+git -C "$made_up" checkout --quiet -- .
+printf 'a fixture, being changed\n' > "$made_up/$fixtures_dir/version.json"
+expect 1 "differs from the commit" "verdict: nor do fixtures that are not the committed ones" verdict_of 0
+git -C "$made_up" checkout --quiet -- .
+
+# --- scripts/drift-gate.sh, the rules -------------------------------------------------------
+#
+# Exit code 10 is a refusal: the gate worked and the answer is no. Exit code 1 is a gate that
+# could not work. scripts/publish.sh treats the two differently.
 
 now=1800000000 # 2027-01-15T08:00:00Z
 here=1111111111111111111111111111111111111111
 other=2222222222222222222222222222222222222222
+probe=3333333333333333333333333333333333333333
 
-# verdict FILE VERDICT DAYS_AGO [TREE]
+# verdict FILE VERDICT DAYS_AGO [FIXTURES_TREE [PROBE_TREE]]
 verdict() {
     seconds=$((now - $3 * 86400))
-    jq --null-input --arg v "$2" --argjson t "$seconds" --arg tree "${4:-$here}" \
-        '{verdict: $v, checkedAt: ($t | todateiso8601), commit: "c", fixturesTree: $tree, demoVersion: "Version: 1", requests: 14, drift: (if $v == "drift" then ["version"] else [] end)}' \
+    jq --null-input --arg v "$2" --argjson t "$seconds" --arg tree "${4:-$here}" --arg probe "${5:-$probe}" \
+        '{verdict: $v, checkedAt: ($t | todateiso8601), commit: "c", fixturesTree: $tree, probeTree: $probe, demoVersion: "Version: 1", requests: 14, drift: (if $v == "drift" then ["version"] else [] end)}
+         + (if $v == "broken" then {reason: "the probe threw"} else {} end)' \
         > "$work/verdicts/$1.json"
 }
 
@@ -93,7 +134,7 @@ fresh() {
 }
 
 gate() {
-    DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES="${issues:-0}" DRIFT_FIXTURES_TREE="$here" DRIFT_NOW="$now" \
+    DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES="${issues:-0}" DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" \
         sh scripts/drift-gate.sh
 }
 
@@ -108,77 +149,306 @@ expect 0 "PASSED" "gate: a match of 8 days ago is still good" gate
 
 fresh
 verdict 01 match 9
-expect 1 "9 days old, more than 8" "gate: a match of 9 days ago is stale" gate
+expect 10 "9 days old, more than 8" "gate: a match of 9 days ago is stale" gate
 
 fresh
-expect 1 "no run of demo-drift.yml on main has left a verdict" "gate: no verdict at all" gate
+expect 10 "no run of demo-drift.yml on main has left a verdict" "gate: no verdict at all" gate
 
 fresh
 verdict 01 drift 1
 verdict 02 match 8
-expect 1 "the newest verdict is 'drift'" "gate: drift, though the run before matched" gate
+expect 10 "the newest verdict is 'drift'" "gate: drift, though the run before matched" gate
 
 fresh
 verdict 01 no-verdict 1
 verdict 02 match 8
-expect 0 "PASSED" "gate: a run without a verdict is passed over, the match before it counts" gate
+expect 0 "PASSED" "gate: a run without an answer from DEMO is passed over, the match before it counts" gate
 
 fresh
 verdict 01 no-verdict 1
 verdict 02 match 9
-expect 1 "9 days old" "gate: and lets that match age" gate
+expect 10 "9 days old" "gate: and lets that match age" gate
 
 fresh
 verdict 01 no-verdict 1
 verdict 02 drift 8
 verdict 03 match 15
-expect 1 "the newest verdict is 'drift'" "gate: a run without a verdict does not hide a drift" gate
+expect 10 "the newest verdict is 'drift'" "gate: a run without an answer does not hide a drift" gate
 
 fresh
 verdict 01 no-verdict 1
-expect 1 "no run of demo-drift.yml on main has left a verdict" "gate: only runs without a verdict" gate
+expect 10 "no run of demo-drift.yml on main has left a verdict" "gate: only runs without an answer" gate
+
+fresh
+verdict 01 broken 1
+verdict 02 match 2
+expect 10 "the newest verdict is 'broken'" "gate: a probe that broke is not passed over, though the run before matched" gate
+
+fresh
+printf '{"unusable":"run 7 of 2027-01-14T04:17:00Z ended with '\''failure'\'': the probe broke"}\n' > "$work/verdicts/01.json"
+verdict 02 match 2
+expect 10 "run 7 of 2027-01-14T04:17:00Z ended with 'failure'" "gate: a run that failed is not passed over, though the run before matched" gate
+
+fresh
+verdict 01 match 1
+printf '{"unusable":"run 6 ended with '\''failure'\''"}\n' > "$work/verdicts/02.json"
+expect 0 "PASSED" "gate: a run that failed before the newest match is history" gate
 
 fresh
 verdict 01 match 1 "$other"
-expect 1 "the fixtures changed since DEMO was compared" "gate: a match for other fixtures" gate
+expect 10 "the fixtures changed since DEMO was compared" "gate: a match for other fixtures" gate
+
+fresh
+verdict 01 match 1 "$here" "$other"
+expect 10 "the code that compares changed since DEMO was compared" "gate: a match reached by other probe code" gate
+
+fresh
+jq --null-input --argjson t "$((now - 86400))" --arg tree "$here" \
+    '{verdict: "match", checkedAt: ($t | todateiso8601), commit: "c", fixturesTree: $tree}' > "$work/verdicts/01.json"
+expect 10 "the code that compares changed since DEMO was compared" "gate: a match that does not say which probe reached it" gate
 
 fresh
 verdict 01 match 1
 issues=1
-expect 1 "1 issue(s) labelled sk-drift are open" "gate: a match, but an sk-drift issue is open" gate
+expect 10 "1 issue(s) labelled sk-drift are open" "gate: a match, but an sk-drift issue is open" gate
 issues=x
-expect 1 "not a number" "gate: an issue count that cannot be read" gate
+expect 1 "FAILED: the number of open sk-drift issues is 'x'" "gate: an issue count that cannot be read is a gate that failed" gate
 issues=0
 
 fresh
 printf 'not json\n' > "$work/verdicts/01.json"
 verdict 02 match 1
-expect 1 "cannot be read" "gate: a verdict file that is no JSON" gate
+expect 10 "cannot be read" "gate: a verdict file that is no JSON is not passed over" gate
 
 fresh
 printf '{"verdict":"ok"}\n' > "$work/verdicts/01.json"
-expect 1 "none of match, drift, no-verdict" "gate: an unknown verdict" gate
+verdict 02 match 1
+expect 10 "none of match, drift, no-verdict, broken" "gate: an unknown verdict is not passed over" gate
 
 fresh
 printf '{"verdict":"match","checkedAt":"yesterday","fixturesTree":"%s"}\n' "$here" > "$work/verdicts/01.json"
-expect 1 "is not a UTC time" "gate: a verdict without a readable time" gate
+expect 10 "is not a UTC time" "gate: a verdict without a readable time" gate
 
 fresh
 verdict 01 match -2
-expect 1 "is in the future" "gate: a verdict from the future" gate
+expect 10 "is in the future" "gate: a verdict from the future" gate
 
 fresh
 verdict 01 match 1
-expect 1 "not a number of days" "gate: a limit that is no number" env DRIFT_MAX_AGE_DAYS=soon DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_NOW="$now" sh scripts/drift-gate.sh
-expect 0 "PASSED" "gate: a longer limit when asked" env DRIFT_MAX_AGE_DAYS=30 DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_NOW="$((now + 20 * 86400))" sh scripts/drift-gate.sh
+expect 1 "FAILED: DRIFT_MAX_AGE_DAYS is 'soon'" "gate: a limit that is no number is a gate that failed" \
+    env DRIFT_MAX_AGE_DAYS=soon DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh
+expect 0 "PASSED" "gate: a longer limit when asked" \
+    env DRIFT_MAX_AGE_DAYS=30 DRIFT_VERDICTS_DIR="$work/verdicts" DRIFT_OPEN_ISSUES=0 DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$((now + 20 * 86400))" sh scripts/drift-gate.sh
 
-# Without the test's inputs and without a token the gate has nothing to go on: it refuses.
-expect 1 "REFUSED" "gate: no token" env -u GH_TOKEN -u DRIFT_VERDICTS_DIR sh scripts/drift-gate.sh
+# Without the test's inputs and without a token the gate cannot work: a failure, not a refusal.
+expect 1 "FAILED: GH_TOKEN is not set" "gate: no token is a gate that failed" env -u GH_TOKEN -u DRIFT_VERDICTS_DIR sh scripts/drift-gate.sh
+
+# --- scripts/drift-gate.sh, reading the runs ------------------------------------------------
+#
+# The same script with a stand-in for gh first on the PATH: it answers `gh run list` with
+# $GH_STUB/runs.json, `gh run download N` with $GH_STUB/run-N/verdict.json, failing when that
+# file is not there, and `gh issue list` with 0. "main" is this commit.
+
+mkdir -p "$work/bin"
+cat > "$work/bin/gh" << 'STAND_IN'
+#!/bin/sh
+case "$1 $2" in
+    "run list")
+        [ ! -f "$GH_STUB/list-fails" ] || { echo "HTTP 502" >&2; exit 1; }
+        cat "$GH_STUB/runs.json"
+        ;;
+    "run download")
+        while [ $# -gt 0 ]; do
+            [ "$1" != --dir ] || dir=$2
+            shift
+        done
+        run=$(basename "$dir" | sed 's/^run-//')
+        [ -f "$GH_STUB/run-$run/verdict.json" ] || { echo "no valid artifacts found to download" >&2; exit 1; }
+        mkdir -p "$dir"
+        cp "$GH_STUB/run-$run/verdict.json" "$dir/"
+        ;;
+    "issue list") echo 0 ;;
+    *) echo "gh stand-in: unexpected: $*" >&2; exit 64 ;;
+esac
+STAND_IN
+chmod +x "$work/bin/gh"
+
+head=$(git rev-parse HEAD)
+stranger=4444444444444444444444444444444444444444
+GH_STUB=$work/gh
+export GH_STUB
+
+runs() {
+    rm -rf "$GH_STUB"
+    mkdir -p "$GH_STUB"
+    printf '[]\n' > "$GH_STUB/runs.json"
+}
+
+# run ID DAYS_AGO CONCLUSION [VERDICT [SHA [EVENT [BRANCH [ATTEMPT]]]]]: a run in the list and,
+# with VERDICT, the verdict file it left.
+run() {
+    seconds=$((now - $2 * 86400))
+    jq --argjson id "$1" --argjson t "$seconds" --arg conclusion "$3" --arg sha "${5:-$head}" \
+        --arg event "${6:-schedule}" --arg branch "${7:-main}" --argjson attempt "${8:-1}" \
+        '. + [{databaseId: $id, event: $event, headBranch: $branch, headSha: $sha, createdAt: ($t | todateiso8601), conclusion: $conclusion, attempt: $attempt}]' \
+        "$GH_STUB/runs.json" > "$GH_STUB/runs.new"
+    mv "$GH_STUB/runs.new" "$GH_STUB/runs.json"
+    if [ -n "${4:-}" ]; then
+        mkdir -p "$GH_STUB/run-$1"
+        jq --null-input --arg v "$4" --argjson t "$seconds" --arg tree "$here" --arg probe "$probe" --arg sha "${5:-$head}" \
+            '{verdict: $v, checkedAt: ($t | todateiso8601), commit: $sha, fixturesTree: $tree, probeTree: $probe, drift: []}' \
+            > "$GH_STUB/run-$1/verdict.json"
+    fi
+}
+
+gate_runs() {
+    PATH="$work/bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock DRIFT_MAIN_REF=HEAD \
+        DRIFT_FIXTURES_TREE="$here" DRIFT_PROBE_TREE="$probe" DRIFT_NOW="$now" sh scripts/drift-gate.sh
+}
+
+runs
+run 11 1 success match
+expect 0 "PASSED" "runs: a run of main that ended well with a match" gate_runs
+
+runs
+run 12 1 failure
+run 11 2 success match
+expect 10 "run 12 of 2027-01-14T08:00:00Z ended with 'failure'" "runs: a failed run after the match closes the gate" gate_runs
+
+runs
+run 12 1 cancelled
+run 11 2 success match
+expect 10 "ended with 'cancelled'" "runs: so does a cancelled one" gate_runs
+
+runs
+run 12 1 success
+run 11 2 success match
+expect 10 "run 12 of 2027-01-14T08:00:00Z left no verdict file that could be fetched" "runs: a run that ended well without a verdict file closes the gate" gate_runs
+
+runs
+run 12 1 success no-verdict
+run 11 2 success match
+expect 0 "PASSED" "runs: only a verdict file that says no-verdict is passed over" gate_runs
+
+runs
+run 12 1 success broken
+run 11 2 success match
+expect 10 "the newest verdict is 'broken'" "runs: a verdict file that says broken closes the gate" gate_runs
+
+runs
+run 12 1 failure
+run 13 0 success match
+expect 0 "PASSED" "runs: a failed run before the newest match is history" gate_runs
+
+runs
+run 12 1 success match "$head" schedule main 2
+expect 10 "run 12 of 2027-01-14T08:00:00Z is attempt 2" "runs: a re-run is no proof" gate_runs
+
+runs
+run 12 1 success match "$stranger" workflow_dispatch main
+expect 10 "no run of demo-drift.yml on main has left a verdict" "runs: a match from a commit that is not on main counts for nothing" gate_runs
+
+runs
+run 12 1 success match "$stranger" workflow_dispatch main
+run 11 2 success drift
+expect 10 "the newest verdict is 'drift'" "runs: and does not hide the drift before it" gate_runs
+
+runs
+run 12 1 success match "$head" pull_request main
+run 13 1 success match "$head" workflow_dispatch feature
+expect 10 "no run of demo-drift.yml on main has left a verdict" "runs: a pull request's run and a branch's run count for nothing" gate_runs
+
+runs
+run 12 1 success match
+jq '.commit = "5555555555555555555555555555555555555555"' "$GH_STUB/run-12/verdict.json" > "$GH_STUB/changed"
+mv "$GH_STUB/changed" "$GH_STUB/run-12/verdict.json"
+expect 10 "is not about $head" "runs: a verdict file about another commit than its run's" gate_runs
+
+runs
+: > "$GH_STUB/list-fails"
+expect 1 "FAILED: the runs of demo-drift.yml could not be listed" "runs: GitHub does not answer: the gate failed, it did not refuse" gate_runs
+
+runs
+run 11 1 success match
+expect 1 "FAILED: git has no no-such-ref here" "runs: no main to compare with: the gate failed" \
+    env DRIFT_MAIN_REF=no-such-ref PATH="$work/bin:$PATH" GH_TOKEN=stand-in GITHUB_REPOSITORY=Test-Government/mobile-id-mock sh scripts/drift-gate.sh
 
 # --- scripts/demo-drift.sh ------------------------------------------------------------------
+#
+# In a copy, so that no mistake in a guard can reach DEMO from here: the copy's ./gradlew is a
+# stand-in that notes it was called and writes the result file it is told to.
 
-expect 1 "refused" "demo-drift: refuses to call DEMO outside the scheduled workflow" env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME sh scripts/demo-drift.sh
-expect 1 "refused" "demo-drift: refuses on a pull request" env GITHUB_ACTIONS=true GITHUB_EVENT_NAME=pull_request sh scripts/demo-drift.sh
+sandbox=$work/sandbox
+mkdir -p "$sandbox/scripts"
+cp scripts/demo-drift.sh "$sandbox/scripts/"
+cat > "$sandbox/gradlew" << 'STAND_IN'
+#!/bin/sh
+printf 'gradlew %s DEMO_SYNC_IN_CI=%s\n' "$*" "${DEMO_SYNC_IN_CI:-}" >> called
+mkdir -p build/reports
+[ -z "${STUB_RESULT:-}" ] || printf '%s\n' "$STUB_RESULT" > build/reports/demo-sync.json
+[ -z "${STUB_RESULT:-}" ] || printf 'the report\n' > build/reports/demo-sync.txt
+exit "${STUB_EXIT:-0}"
+STAND_IN
+chmod +x "$sandbox/gradlew"
+# The verdict script reads git and the copy has none: a stand-in with the real one's contract.
+cat > "$sandbox/scripts/drift-verdict.sh" << 'STAND_IN'
+#!/bin/sh
+mkdir -p "$3"
+if [ -s "$1" ] && [ "$(jq --raw-output .outcome "$1")" != broken ]; then
+    jq '{verdict: .outcome}' "$1" > "$3/verdict.json"
+else
+    printf '{"verdict":"broken"}\n' > "$3/verdict.json"
+    exit 1
+fi
+STAND_IN
+
+# demo_drift NAME=VALUE...: the copy in the workflow's environment, with the given changes.
+demo_drift() {
+    rm -rf "$sandbox/called" "$sandbox/build"
+    env GITHUB_ACTIONS=true GITHUB_EVENT_NAME=schedule GITHUB_REPOSITORY=Test-Government/mobile-id-mock \
+        GITHUB_REF=refs/heads/main GITHUB_RUN_ATTEMPT=1 "$@" sh "$sandbox/scripts/demo-drift.sh"
+}
+
+not_called() {
+    if demo_drift "$@"; then
+        echo "it did not refuse"
+        return 1
+    fi
+    [ ! -e "$sandbox/called" ] || {
+        echo "DEMO WOULD HAVE BEEN CALLED"
+        return 1
+    }
+    echo "refused, and nothing was called"
+}
+
+expect 0 "refused, and nothing was called" "demo-drift: refuses outside a workflow" not_called GITHUB_ACTIONS=
+expect 0 "refused, and nothing was called" "demo-drift: refuses on a pull request" not_called GITHUB_EVENT_NAME=pull_request
+expect 0 "refused, and nothing was called" "demo-drift: refuses on a push" not_called GITHUB_EVENT_NAME=push
+expect 0 "refused, and nothing was called" "demo-drift: refuses in a fork" not_called GITHUB_REPOSITORY=somebody/mobile-id-mock
+expect 0 "refused, and nothing was called" "demo-drift: refuses without a repository" not_called GITHUB_REPOSITORY=
+expect 0 "refused, and nothing was called" "demo-drift: refuses on a branch" not_called GITHUB_REF=refs/heads/feature
+expect 0 "refused, and nothing was called" "demo-drift: refuses a re-run" not_called GITHUB_RUN_ATTEMPT=2
+expect 0 "refused, and nothing was called" "demo-drift: refuses without an attempt number" not_called GITHUB_RUN_ATTEMPT=
+
+called() {
+    ended=0
+    demo_drift "$@" > /dev/null 2>&1 || ended=$?
+    printf 'exit %s, %s, verdict %s, report: %s\n' "$ended" "$(cat "$sandbox/called")" \
+        "$(jq --raw-output .verdict "$sandbox/build/demo-drift/verdict.json")" "$(cat "$sandbox/build/demo-drift/report.txt")"
+}
+
+expect 0 "exit 0, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict match, report: the report" \
+    "demo-drift: in the workflow it runs the probe once, tells the probe so, and ends well on a match" \
+    called STUB_RESULT='{"outcome":"match"}'
+expect 0 "exit 0, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict match" \
+    "demo-drift: the repository's name in any letter case, started by a person" \
+    called STUB_RESULT='{"outcome":"match"}' GITHUB_REPOSITORY=test-government/Mobile-ID-Mock GITHUB_EVENT_NAME=workflow_dispatch
+expect 0 "exit 0, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict drift" \
+    "demo-drift: drift is no red run" called STUB_RESULT='{"outcome":"drift"}' STUB_EXIT=1
+expect 0 "exit 1, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict broken, report: the report" \
+    "demo-drift: a probe that threw is a red run with a verdict file" called STUB_RESULT='{"outcome":"broken"}' STUB_EXIT=1
+expect 0 "exit 1, gradlew demoSync DEMO_SYNC_IN_CI=demo-drift, verdict broken, report: no report" \
+    "demo-drift: a probe that wrote nothing is a red run with a verdict file" called STUB_EXIT=1
 
 if [ "$failures" -ne 0 ]; then
     printf '\ndrift-test: %s case(s) failed\n' "$failures" >&2

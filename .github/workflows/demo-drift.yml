@@ -3,11 +3,17 @@
 #
 # DEMO is shared with everyone who integrates Mobile-ID: one run a week, one at a time, at most
 # 20 requests, no retry. A person may start a run by hand (after a harvest, to prove the new
-# fixtures), on main only.
+# fixtures), on main only. Whoever can write to the repository can do that, as often as they
+# choose: that is the limit of what is held here, and each start is a person's decision.
+# "Re-run jobs" is not one: the script refuses every attempt of a run but the first.
 #
-# The run is green for each verdict: a drift opens an issue and closes publishing, it does not
-# turn main red, and a DEMO that does not answer is no verdict at all. It is red only when the
-# probe itself broke.
+# Only in Test-Government/mobile-id-mock: a fork has this file and its schedule too, and must not
+# call DEMO. The job's condition says so, and scripts/demo-drift.sh checks it again.
+#
+# The run is green for match, drift and no-verdict: a drift opens an issue and closes publishing,
+# it does not turn main red, and a DEMO that does not answer is no verdict at all. It is red only
+# when the probe itself broke, and then the verdict it leaves says `broken`, which closes
+# publishing until a run works again.
 name: demo-drift
 
 on:
@@ -26,7 +32,7 @@ jobs:
   # Calls DEMO and writes the verdict. A read-only token: the verdict leaves as an artifact,
   # which needs no permission to write and `actions: read` to read.
   probe:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'Test-Government/mobile-id-mock' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -43,7 +49,11 @@ jobs:
       - name: compare DEMO with the fixtures
         run: devbox run -- sh scripts/demo-drift.sh
 
+      # Also after a probe that broke: its verdict says so, and the gate reads it. One name for
+      # every run, without the attempt: only a first attempt gets as far as writing a verdict,
+      # so a run has at most this one.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: demo-verdict
           path: build/demo-drift/
