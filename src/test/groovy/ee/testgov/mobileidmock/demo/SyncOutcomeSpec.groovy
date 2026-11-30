@@ -1,5 +1,6 @@
 package ee.testgov.mobileidmock.demo
 
+import org.opentest4j.TestAbortedException
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -74,5 +75,70 @@ class SyncOutcomeSpec extends Specification {
         result().outcome == "no-verdict"
         !result().containsKey("demoVersion")
         Files.readString(directory.resolve(SyncOutcome.REPORT)) == "DEMO unavailable\n"
+    }
+
+    def "a probe that throws leaves a result that says broken, and the exception goes on"() {
+        given: "the result of a run before, which matched"
+        SyncOutcome.write(directory, SyncOutcome.MATCH, false, "core", 14, "Version: 1. Built: today", [], ["no drift"])
+
+        when:
+        SyncOutcome.guarded(directory, false, "core", ["demoSync check"], { 3 }) {
+            throw new NullPointerException("an answer of DEMO, quoted")
+        }
+
+        then:
+        thrown(NullPointerException)
+        result().outcome == "broken"
+        result().mode == "check"
+        result().scope == "core"
+        result().requests == 3
+        result().drift == []
+        !result().containsKey("demoVersion")
+        result().error.startsWith("java.lang.NullPointerException at ${SyncOutcomeSpec.name}")
+
+        and: "what was thrown is named, its message is not written"
+        !Files.readString(directory.resolve(SyncOutcome.RESULT)).contains("quoted")
+        def report = Files.readString(directory.resolve(SyncOutcome.REPORT))
+        report.startsWith("demoSync check\nTHE PROBE BROKE after 3 requests: java.lang.NullPointerException")
+        !report.contains("quoted")
+    }
+
+    def "an assertion that fails inside the probe is broken as well, not a match and not drift"() {
+        when:
+        SyncOutcome.guarded(directory, false, "core", [], { 0 }) {
+            assert 1 == 2
+        }
+
+        then:
+        thrown(AssertionError)
+        result().outcome == "broken"
+    }
+
+    def "a probe that wrote its own outcome and then aborted or refused keeps it"() {
+        when:
+        SyncOutcome.guarded(directory, false, "core", [], { 2 }) {
+            SyncOutcome.write(directory, SyncOutcome.NO_VERDICT, false, "core", 2, null, [], ["DEMO unavailable"])
+            throw new TestAbortedException("DEMO unavailable, no verdict")
+        }
+
+        then:
+        thrown(TestAbortedException)
+        result().outcome == "no-verdict"
+
+        when:
+        SyncOutcome.guarded(directory, true, "full", [], { 72 }) {
+            SyncOutcome.write(directory, SyncOutcome.REFUSED, true, "full", 72, "Version: 1", [], ["HARVEST REFUSED"])
+            throw new Hygiene.Refused("a name")
+        }
+
+        then:
+        thrown(Hygiene.Refused)
+        result().outcome == "refused"
+    }
+
+    def "a probe that ends by itself returns what it found"() {
+        expect:
+        SyncOutcome.guarded(directory, false, "core", [], { 14 }) { ["version: differs"] } == ["version: differs"]
+        !Files.exists(directory.resolve(SyncOutcome.RESULT))
     }
 }

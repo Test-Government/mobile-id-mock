@@ -17,8 +17,9 @@ import java.time.LocalDate
  * reduced to placeholders and facts, so that no test number, certificate or signature is written; the
  * reduced answers are checked for that before any file is touched ({@link Fixtures#writeAll}).
  * Requests go out one at a time, half a second apart, and never more than the budget below; a service
- * that does not answer aborts the run without a verdict. Every run leaves a report for a person and a
- * result for a program under {@code build/reports} ({@link SyncOutcome}).
+ * that does not answer, or is not reached, aborts the run without a verdict ({@link CaseRunner.Unavailable}).
+ * Every run leaves a report for a person and a result for a program under {@code build/reports}
+ * ({@link SyncOutcome}), also a run that throws: its result is {@code broken}.
  */
 @Requires({ System.getProperty("demo.mode") })
 class DemoSyncSpec extends Specification {
@@ -35,13 +36,25 @@ class DemoSyncSpec extends Specification {
         boolean full = harvest || System.getProperty("demo.scope") == "full"
         String only = System.getProperty("demo.case")
         def cases = DemoCase.all().findAll { only ? it.name == only || it.name == "version" : full || it.core }
+        // The version line goes first: CaseRunner judges by the first answer whether the service was reached.
+        assert cases.first().name == "version"
         int budget = cases.sum { it.maxRequests() } as int
         assert budget <= HARD_BUDGET
         def runner = new CaseRunner(DEMO, budget, 500)
         String scope = SyncOutcome.scope(harvest, System.getProperty("demo.scope"), only)
-        def report = ["demoSync ${harvest ? 'harvest' : 'check'} (${full ? 'full' : 'core'}), ${cases.size()} cases, at most ${budget} requests"]
+        def report = ["demoSync ${harvest ? 'harvest' : 'check'} (${full ? 'full' : 'core'}), ${cases.size()} cases, at most ${budget} requests".toString()]
 
         when:
+        List<String> drift = SyncOutcome.guarded(REPORTS, harvest, scope, report, { runner.used }) {
+            probe(cases, runner, harvest, scope, report)
+        }
+
+        then:
+        drift.empty
+    }
+
+    /** Sends the cases, compares or harvests, writes the outcome, and returns what differs. */
+    private static List<String> probe(List<DemoCase> cases, CaseRunner runner, boolean harvest, String scope, List<String> report) {
         Map<String, List<Map>> answers = [:]
         try {
             cases.each { answers[it.name] = runner.run(it, it.persona.onDemo) }
@@ -92,9 +105,7 @@ class DemoSyncSpec extends Specification {
         report.addAll(drift.empty ? ["no drift"] : ["DRIFT in ${drift.size()} cases:".toString()] + drift)
         write(harvest && drift.empty ? SyncOutcome.HARVESTED : SyncOutcome.ofCheck(driftedCases), harvest, scope,
                 runner.used, version, driftedCases.unique(), report)
-
-        then:
-        drift.empty
+        drift
     }
 
     private static void write(String outcome, boolean harvest, String scope, int requests, String version,
