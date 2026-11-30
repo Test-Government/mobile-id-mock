@@ -83,6 +83,12 @@
       "semanticCommitType": "ci"
     },
     {
+      "description": "Not pinned: the organisation's shared job is called at @main, by the organisation's decision (.github/zizmor.yml says the same to zizmor). Without this rule helpers:pinGitHubActionDigests would propose a commit for it. The github-actions manager names a called workflow by owner/repository, here Test-Government/.github, and leaves the path out of the name.",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["/^Test-Government\\//i"],
+      "pinDigests": false
+    },
+    {
       "description": "Review lane: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
       "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
       "labels": ["dependencies"],
