@@ -1,8 +1,11 @@
 #!/bin/sh
 # The scan of a built image for known vulnerabilities, with Grype (devbox.json).
 #
-#   sh scripts/image-scan.sh IMAGE     scan: docker:<name> for an image in the Docker daemon,
-#                                      registry:<name> for one in a registry
+#   sh scripts/image-scan.sh IMAGE [PLATFORM]
+#                                      scan: docker:<name> for an image in the Docker daemon,
+#                                      registry:<name> for one in a registry. PLATFORM (linux/amd64,
+#                                      linux/arm64) picks one image of a multi-platform one; without
+#                                      it Grype takes the one of the machine it runs on
 #   sh scripts/image-scan.sh --check   only check the list of accepted findings, e2e/grype.yaml
 #
 # The threshold: a finding of severity High or Critical for which a fix is published fails the
@@ -49,14 +52,22 @@ check_accepted() {
     ' "$accepted" || fail "the list of accepted findings is not in order"
 }
 
-[ $# -eq 1 ] || fail "usage: image-scan.sh IMAGE | --check"
+case $# in
+    1 | 2) ;;
+    *) fail "usage: image-scan.sh IMAGE [PLATFORM] | --check" ;;
+esac
 check_accepted
 [ "$1" = --check ] && exit 0
 
 command -v grype > /dev/null || fail "grype is not on the PATH: run this through devbox"
-printf 'image-scan: %s, failing on %s and above with a fix\n' "$1" "$fail_on"
-grype "$1" --config "$accepted" --only-fixed --fail-on "$fail_on" \
-    || fail "$1 has a finding of severity $fail_on or above with a published fix (or the scan itself failed: see above)"
+what=$1
+if [ $# -eq 2 ]; then
+    what="$1 ($2)"
+    set -- "$1" --platform "$2"
+fi
+printf 'image-scan: %s, failing on %s and above with a fix\n' "$what" "$fail_on"
+grype "$@" --config "$accepted" --only-fixed --fail-on "$fail_on" \
+    || fail "$what has a finding of severity $fail_on or above with a published fix (or the scan itself failed: see above)"
 # The whole picture, for the log: what has no fix yet is listed here and does not fail.
 printf '\nimage-scan: findings without a fix, for information\n'
-grype "$1" --config "$accepted" --only-notfixed || true
+grype "$@" --config "$accepted" --only-notfixed || true

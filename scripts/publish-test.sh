@@ -1,6 +1,8 @@
 #!/bin/sh
 # Tests of what can be tested of publishing without a registry, part of `devbox run ci`: the
-# versions (scripts/version.sh) and the switch that keeps scripts/publish.sh from publishing.
+# versions (scripts/version.sh), the switch that keeps scripts/publish.sh from publishing, and
+# the order and the refusals of scripts/publish.sh itself, in a made-up repository with the
+# switch open and stand-ins for docker, crane, helm, gh and the scripts it calls.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -53,10 +55,6 @@ case $OK_FLOW in
     1)
         expect 1 'this runs in the publishing workflow only' "publish: open, and refused outside the workflow" \
             env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY sh scripts/publish.sh candidate
-        expect 1 "only a push publishes" "publish: open, and refused for an event that is no push" \
-            env GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch GITHUB_RUN_ATTEMPT=1 sh scripts/publish.sh candidate
-        expect 1 "a re-run publishes nothing" "publish: open, and refused on a second attempt" \
-            env GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_RUN_ATTEMPT=2 sh scripts/publish.sh candidate
         ;;
     *)
         printf 'FAILED: OK_FLOW in scripts/ok-flow.sh is "%s", neither 0 nor 1\n' "$OK_FLOW"
@@ -64,6 +62,311 @@ case $OK_FLOW in
         ;;
 esac
 expect 1 'usage' "publish: a mode is required" sh scripts/publish.sh
+
+# --- scripts/publish.sh with the switch open ------------------------------------------------
+#
+# A made-up repository: this publish.sh and version.sh, the switch set to 1, and stand-ins for
+# everything publish.sh calls. The stand-ins keep a registry as files under $STATE/refs and
+# write every call to $STATE/calls, so that a test can say what was done and in which order.
+# Nothing here reaches a registry, a cluster or GitHub.
+
+sandbox=$work/repo
+STATE=$work/state
+export STATE
+mkdir -p "$sandbox/scripts" "$sandbox/src/main/resources" "$work/bin"
+cp scripts/publish.sh scripts/version.sh "$sandbox/scripts/"
+printf 'OK_FLOW=1\n' > "$sandbox/scripts/ok-flow.sh"
+printf 'version = "1.2.3"\n' > "$sandbox/build.gradle.kts"
+printf 'Version: made up\n' > "$sandbox/src/main/resources/demo-version.txt"
+printf 'build/\n' > "$sandbox/.gitignore"
+
+cat > "$sandbox/scripts/drift-gate.sh" << 'STAND_IN'
+#!/bin/sh
+echo "drift-gate" >> "$STATE/calls"
+case ${STUB_GATE:-0} in
+    0) echo "drift-gate: PASSED" ;;
+    refused) echo "drift-gate: REFUSED: the newest verdict is 'drift'." >&2; exit 10 ;;
+    ten) exit 10 ;;
+    *) echo "drift-gate: FAILED: the runs could not be listed" >&2; exit 1 ;;
+esac
+STAND_IN
+cat > "$sandbox/scripts/image-scan.sh" << 'STAND_IN'
+#!/bin/sh
+echo "image-scan $*" >> "$STATE/calls"
+[ ! -f "$STATE/scan-fails" ]
+STAND_IN
+cat > "$sandbox/scripts/chart-package.sh" << 'STAND_IN'
+#!/bin/sh
+# VERSION TAG DIGEST OUT_DIR: the "package" is a text file that says which image it runs.
+echo "chart-package $1 '$2' $3" >> "$STATE/calls"
+mkdir -p "$4"
+echo "ghcr.io/test-government/mobile-id-mock:${2:-v$1}@$3" > "$4/mobile-id-mock-$1.tgz"
+STAND_IN
+cat > "$sandbox/scripts/e2e.sh" << 'STAND_IN'
+#!/bin/sh
+login=$(jq --raw-output '.auths["ghcr.io"].auth | @base64d' "$E2E_PULL_SECRET_FILE")
+echo "e2e chart=$(basename "$E2E_CHART") runs=$(cat "$E2E_CHART") login=$login" >> "$STATE/calls"
+[ ! -f "$STATE/e2e-fails" ]
+STAND_IN
+
+cat > "$work/bin/stand-in" << 'STAND_IN'
+#!/bin/sh
+# docker, crane, helm and gh. A reference is a file under $STATE/refs that holds its digest.
+tool=$(basename "$0")
+who=
+[ -z "${DOCKER_CONFIG:-}" ] || who="anonymous "
+echo "$who$tool $*" >> "$STATE/calls"
+key() {
+    printf '%s' "$1" | tr '/:@' '___'
+}
+built=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+case "$tool $1" in
+    "docker login" | "helm registry") cat > /dev/null ;;
+    "docker buildx")
+        [ "$2" = build ] || exit 0
+        while [ $# -gt 0 ]; do
+            [ "$1" != --metadata-file ] || metadata=$2
+            shift
+        done
+        printf '{"containerimage.digest":"%s"}\n' "$built" > "$metadata"
+        echo "$built" > "$STATE/refs/$(key "ghcr.io/test-government/mobile-id-mock@$built")"
+        ;;
+    "crane digest")
+        if [ -n "$who" ] && [ -f "$STATE/image-private" ]; then
+            echo "GET https://ghcr.io/v2/: UNAUTHORIZED: authentication required" >&2
+            exit 1
+        fi
+        if [ -f "$STATE/registry-answers" ]; then
+            echo "GET https://ghcr.io/v2/: $(cat "$STATE/registry-answers")" >&2
+            exit 1
+        fi
+        if [ -f "$STATE/refs/$(key "$2")" ]; then
+            # An image's file holds its digest; a chart's holds what it runs, and has some digest.
+            case $(cat "$STATE/refs/$(key "$2")") in
+                sha256:*) cat "$STATE/refs/$(key "$2")" ;;
+                *) echo sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc ;;
+            esac
+        else
+            echo "GET https://ghcr.io/v2/: MANIFEST_UNKNOWN: manifest unknown" >&2
+            exit 1
+        fi
+        ;;
+    "crane tag") echo "${2##*@}" > "$STATE/refs/$(key "${2%%@*}:$3")" ;;
+    "helm push")
+        version=$(basename "$2" .tgz)
+        version=${version#mobile-id-mock-}
+        cp "$2" "$STATE/refs/$(key "ghcr.io/test-government/charts/mobile-id-mock:$version")"
+        ;;
+    "helm show")
+        [ ! -f "$STATE/chart-private" ] || { echo "Error: unauthorized" >&2; exit 1; }
+        [ -f "$STATE/refs/$(key "ghcr.io/test-government/charts/mobile-id-mock:$5")" ]
+        ;;
+    "helm template")
+        chart=$STATE/refs/$(key "ghcr.io/test-government/charts/mobile-id-mock:$5")
+        [ -f "$chart" ] || { echo "Error: not found" >&2; exit 1; }
+        printf 'kind: Deployment\n          image: %s\n' "$(cat "$chart")"
+        ;;
+    "gh release") ;;
+    *) echo "stand-in: unexpected: $tool $*" >&2; exit 64 ;;
+esac
+STAND_IN
+chmod +x "$work/bin/stand-in"
+for tool in docker crane helm gh; do
+    ln -s stand-in "$work/bin/$tool"
+done
+
+git init --quiet --bare --initial-branch main "$work/origin.git"
+git -C "$sandbox" init --quiet --initial-branch main
+git -C "$sandbox" add .
+git -C "$sandbox" -c user.name=test -c user.email=test@example.invalid commit --quiet --message 'a made-up commit'
+git -C "$sandbox" remote add origin "$work/origin.git"
+git -C "$sandbox" push --quiet origin main
+
+made_up=ghcr.io/test-government/mobile-id-mock
+made_up_chart=ghcr.io/test-government/charts/mobile-id-mock
+digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+another=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+short=$(git -C "$sandbox" rev-parse HEAD | cut -c 1-7)
+dev=$(sh "$sandbox/scripts/version.sh" dev)
+
+# registry: an empty one. has REFERENCE CONTENT: something in it.
+registry() {
+    rm -rf "$STATE"
+    mkdir -p "$STATE/refs"
+    : > "$STATE/calls"
+}
+
+has() {
+    printf '%s\n' "$2" > "$STATE/refs/$(printf '%s' "$1" | tr '/:@' '___')"
+}
+
+# publish MODE NAME=VALUE...: the made-up publish.sh in the workflow's environment, changed as given.
+publish() {
+    publish_mode=$1
+    shift
+    case $publish_mode in
+        candidate) ref=refs/heads/main ;;
+        *) ref=refs/tags/v1.2.3 ;;
+    esac
+    env -u GITHUB_STEP_SUMMARY -u DOCKER_CONFIG PATH="$work/bin:$PATH" GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push \
+        GITHUB_RUN_ATTEMPT=1 GITHUB_REPOSITORY=Test-Government/mobile-id-mock GITHUB_REF=$ref GITHUB_ACTOR=somebody \
+        GH_TOKEN=made-up-token "$@" sh "$sandbox/scripts/publish.sh" "$publish_mode"
+}
+
+# The calls that matter, one per line, in the order they were made.
+calls() {
+    sed -n -e 's/^\(drift-gate\)$/\1/p' -e 's/^docker \(login\) .*/\1/p' -e 's/^docker buildx \(build\) .*/\1/p' \
+        -e 's/^image-scan .* \(linux\/[a-z0-9]*\)$/scan \1/p' -e 's/^\(chart-package\) .*/\1/p' -e 's/^\(e2e\) .*/\1/p' \
+        -e 's/^helm \(push\) .*/\1/p' -e 's/^anonymous crane digest .*/anonymous image/p' -e 's/^anonymous helm show .*/anonymous chart/p' \
+        -e 's/^crane \(tag\) .* \(.*\)$/\1 \2/p' -e 's/^gh \(release\) .*/\1/p' "$STATE/calls" | tr '\n' ',' | sed 's/,$//'
+}
+
+# then_calls EXPECTED NAME: what the last run of publish.sh did, as a test case.
+then_calls() {
+    done_calls=$(calls)
+    if [ "$done_calls" = "$1" ]; then
+        printf 'passed: %s\n' "$2"
+    else
+        printf 'FAILED: %s:\n    expected %s\n    was      %s\n' "$2" "$1" "$done_calls"
+        failures=$((failures + 1))
+    fi
+}
+
+full_candidate="drift-gate,login,build,scan linux/amd64,scan linux/arm64,chart-package,e2e,push,anonymous image,anonymous chart,tag sha-$short"
+
+registry
+expect 0 "Published a candidate" "candidate: published" publish candidate
+then_calls "$full_candidate" "candidate: gate, build by digest, scan both platforms, package, install, push the chart, ask without a login, and the tag LAST"
+expect 0 "^e2e chart=mobile-id-mock-$dev.tgz runs=$made_up:sha-$short@$digest login=somebody:made-up-token\$" \
+    "candidate: what is installed is the package that is pushed, it runs the pushed digest, and the node gets the job's login" \
+    cat "$STATE/calls"
+expect 0 'push-by-digest=true' "candidate: the build pushes by digest and names no tag" grep -- '^docker buildx build' "$STATE/calls"
+untagged() {
+    if grep -E -- '^docker buildx build.* (--tag|-t) ' "$STATE/calls"; then
+        return 1
+    fi
+    echo "no tag"
+}
+expect 0 'no tag' "candidate: the build is given no tag" untagged
+expect 0 "^$digest\$" "candidate: the tag is on the digest that was built" cat "$STATE/refs/$(printf '%s' "$made_up:sha-$short" | tr '/:@' '___')"
+
+registry
+: > "$STATE/e2e-fails"
+expect 1 '.' "candidate: the install on kind fails" publish candidate
+then_calls "drift-gate,login,build,scan linux/amd64,scan linux/arm64,chart-package,e2e" "candidate: then no chart is pushed and no tag is written"
+
+registry
+: > "$STATE/scan-fails"
+expect 1 '.' "candidate: the scan fails" publish candidate
+then_calls "drift-gate,login,build,scan linux/amd64" "candidate: then nothing is installed, pushed or tagged"
+
+registry
+: > "$STATE/image-private"
+: > "$STATE/chart-private"
+expect 1 "cannot be pulled without a login: the image \\($made_up\\); the chart \\($made_up_chart\\);" \
+    "candidate: both packages private: one failure names both" publish candidate
+then_calls "drift-gate,login,build,scan linux/amd64,scan linux/arm64,chart-package,e2e,push,anonymous image,anonymous chart" \
+    "candidate: both packages were pushed and asked for, and no tag is written"
+
+registry
+: > "$STATE/chart-private"
+expect 1 "cannot be pulled without a login: the chart \\($made_up_chart\\);" "candidate: only the chart private" publish candidate
+then_calls "drift-gate,login,build,scan linux/amd64,scan linux/arm64,chart-package,e2e,push,anonymous image,anonymous chart" \
+    "candidate: no tag is written"
+
+registry
+has "$made_up:sha-$short" "$another"
+expect 1 "sha-$short exists already.*a tag is never written twice" "candidate: the tag exists" publish candidate
+then_calls "drift-gate,login" "candidate: then nothing is built"
+
+registry
+has "$made_up_chart:$dev" x
+expect 1 "chart $dev exists already" "candidate: the chart version exists" publish candidate
+then_calls "drift-gate,login" "candidate: then nothing is built"
+
+for answer in 'unexpected status code 503 Service Unavailable' 'DENIED: denied' 'UNAUTHORIZED: authentication required' 'TOOMANYREQUESTS: rate limited'; do
+    registry
+    printf '%s\n' "$answer" > "$STATE/registry-answers"
+    expect 1 "could not be found out, and what cannot be found out is not absent.*$answer" \
+        "candidate: the registry answers '$answer': that is not 'absent'" publish candidate
+    then_calls "drift-gate,login" "candidate: then nothing is built"
+done
+
+for answer in 'NAME_UNKNOWN: repository name not known to registry' 'unexpected status code 404 Not Found (HEAD responses have no body, use GET for details)'; do
+    registry
+    printf '%s\n' "$answer" > "$STATE/registry-answers"
+    expect 1 "the registry does not have the digest" "candidate: the registry answers '$answer': absent, and the build goes on" publish candidate
+    then_calls "drift-gate,login,build" "candidate: as far as the registry lets it"
+done
+
+registry
+expect 0 "Nothing was published: the DEMO gate refused. the newest verdict is 'drift'." \
+    "candidate: the gate refuses: the job ends well and says that nothing was published" publish candidate STUB_GATE=refused
+then_calls "drift-gate" "candidate: and it did not log in"
+
+registry
+expect 1 "the DEMO gate did not work \\(exit code 1\\)" "candidate: the gate fails: the job fails" publish candidate STUB_GATE=failed
+then_calls "drift-gate" "candidate: and it did not log in"
+
+registry
+expect 1 "gave no reason: it did not work" "candidate: a refusal's exit code without a refusal is a gate that failed" publish candidate STUB_GATE=ten
+then_calls "drift-gate" "candidate: and it did not log in"
+
+registry
+expect 1 "only Test-Government/mobile-id-mock publishes" "candidate: refused in a fork" publish candidate GITHUB_REPOSITORY=somebody/mobile-id-mock
+expect 1 "only a push publishes" "candidate: refused for an event that is no push" publish candidate GITHUB_EVENT_NAME=workflow_dispatch
+expect 1 "a re-run publishes nothing" "candidate: refused on a second attempt" publish candidate GITHUB_RUN_ATTEMPT=2
+expect 1 "a candidate is a commit of main" "candidate: refused on a branch" publish candidate GITHUB_REF=refs/heads/feature
+expect 1 "this runs in the publishing workflow only" "candidate: refused outside a workflow" publish candidate GITHUB_ACTIONS=
+then_calls "" "candidate: and none of these got as far as the gate"
+
+# A release. The candidate it needs: the tag sha-<commit> and the chart of the same commit.
+candidate_exists() {
+    registry
+    has "$made_up@$digest" "$digest"
+    has "$made_up:sha-$short" "$digest"
+    has "$made_up_chart:$dev" "$made_up:sha-$short@${1:-$digest}"
+}
+
+candidate_exists
+expect 0 "Released \`v1.2.3\`" "release: released" publish release
+then_calls "drift-gate,login,scan linux/amd64,scan linux/arm64,tag v1.2.3,anonymous image,chart-package,push,anonymous chart,release" \
+    "release: nothing is built: the candidate's digest is scanned and tagged, chart x.y.z pushed, the release drafted"
+expect 0 "^chart-package 1.2.3 '' $digest\$" "release: chart x.y.z runs the candidate's digest" cat "$STATE/calls"
+
+registry
+expect 1 "has no candidate" "release: no tag sha-<commit>: refused" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+registry
+has "$made_up:sha-$short" "$digest"
+expect 1 "the chart $dev, the candidate's, could not be fetched" "release: the tag sha-<commit> without the candidate's chart: refused" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+candidate_exists "$another"
+expect 1 "the two are not one candidate" "release: the candidate's chart runs another digest than the tag has: refused" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+candidate_exists
+has "$made_up:v1.2.3" "$another"
+expect 1 "v1.2.3 exists already.*a release is never written twice" "release: the image tag exists" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+candidate_exists
+has "$made_up_chart:1.2.3" x
+expect 1 "chart 1.2.3 exists already" "release: the chart exists" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+candidate_exists
+printf 'unexpected status code 500 Internal Server Error\n' > "$STATE/registry-answers"
+expect 1 "could not be found out" "release: a registry that does not say: refused" publish release
+then_calls "drift-gate,login" "release: and nothing is written"
+
+candidate_exists
+expect 1 "the DEMO gate refused: the newest verdict is 'drift'. A tag cannot release while it does" "release: the gate refuses: the job fails" publish release STUB_GATE=refused
+then_calls "drift-gate" "release: and it did not log in"
+expect 1 "only Test-Government/mobile-id-mock publishes" "release: refused in a fork" publish release GITHUB_REPOSITORY=somebody/mobile-id-mock
+expect 1 "a re-run publishes nothing" "release: refused on a second attempt" publish release GITHUB_RUN_ATTEMPT=2
 
 if [ "$failures" -ne 0 ]; then
     printf '\npublish-test: %s case(s) failed\n' "$failures" >&2
