@@ -6,9 +6,9 @@
 #                                        releases, x.y.z in the commit that is released.
 #                                        Fails on any other form
 #   sh scripts/version.sh dev            the version of a build of main that is no release:
-#                                        x.y.z-dev.<commit time, UTC>.g<short commit>. By SemVer it
+#                                        x.y.z-dev.<commit time, UTC>.g<7 digits of the commit>. By SemVer it
 #                                        is below x.y.z, and a later commit is above an earlier one
-#   sh scripts/version.sh candidate-tag  the image tag of that build: sha-<short commit>
+#   sh scripts/version.sh candidate-tag  the image tag of that build: sha-<7 digits of the commit>
 #   sh scripts/version.sh release TAG    the version a tag releases: TAG has to be v + the
 #                                        project's version, and that version x.y.z without a suffix
 set -eu
@@ -27,8 +27,12 @@ project() {
     printf '%s\n' "$version"
 }
 
+# The first 7 digits of the commit, always 7: `git rev-parse --short=7` gives more of them when
+# 7 are not unique in the repository, and a tag or a chart version of another length would be
+# one the other scripts do not look for.
 short() {
-    git rev-parse --short=7 HEAD
+    full=$(git rev-parse HEAD)
+    printf '%s\n' "$full" | cut -c 1-7
 }
 
 case ${1:-} in
