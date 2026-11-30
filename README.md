@@ -544,6 +544,13 @@ mock's own choice. These are all of them:
   twice).
 - **`timeoutMs`**: a whole number with or without a sign, however large, is brought into the bounds;
   anything else is 400 with DEMO's message. DEMO's answer is known for `1`, for none and for `abc`.
+- **At most 10,000 sessions at a time.** A session is kept for `SESSION_TTL_MINUTES`, and the
+  store holds no more than 10,000 of them (`InMemorySessionStore.MAX_SESSIONS`, a fixed number and
+  not a setting), so that whoever can reach the mock cannot fill its memory with sessions. Beyond
+  that number one session is dropped for every one created; which one is the cache's choice, not
+  necessarily the oldest, and it can be the new one. A poll for a dropped session is answered as
+  one for an unknown session, 404 (fixture `error-unknown-session`). What DEMO does with that many
+  open sessions is not known.
 - **Compression**: the mock never compresses an answer.
 - Whatever the HTTP server refuses before the application sees a request (a request line or a header
   it cannot parse) is the server's own answer, not the error body.
