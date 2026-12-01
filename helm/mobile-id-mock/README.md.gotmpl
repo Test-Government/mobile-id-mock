@@ -178,14 +178,14 @@ pod (`devbox run e2e`; it needs Docker).
 - **One pod, sessions in memory**: see [One pod](#one-pod). No rollout without lost requests,
   no PodDisruptionBudget, no autoscaling.
 - **No image and no chart are published**, and the workflow that would publish them has not
-  run. `image.repository` and the tag scheme are those it uses; until then every installation
-  names its own image.
+  got past its DEMO gate. `image.repository` and the tag scheme are those it uses; until then
+  every installation names its own image.
 - **Nothing is signed**: no signature, SBOM or provenance comes with the image or the chart.
 - **Checked on kind only.** The gate renders, validates and unit-tests the chart;
   `scripts/e2e.sh` installs it for every pull request, into an enforced "restricted" namespace
   of a kind cluster, where the image starts with a read-only root file system and the
   `helm test` pod passes. No check of this repository installs it on another kind of cluster.
-  The `OK` flows are part of every run of the script; no run of the script has made them so far.
+  The `OK` flows are part of every run of the script.
 - **The `helm test` pod depends on `wget` in the mock's image**, which is there because the
   image's base has it, not because the mock needs it.
 - **No resource defaults**, see [Memory](#memory).

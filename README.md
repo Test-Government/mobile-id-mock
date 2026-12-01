@@ -240,7 +240,8 @@ published unless API, signing and certificates are shown to match SK's DEMO, and
    them the `e2e` check fails at the first `OK` flow, on the pull request and on `main`.
 3. The scheduled DEMO check has a `match` for the fixtures of the commit, reached by the probe
    of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check has
-   not run yet.
+   run once, started by hand, and left a `match`; no `candidate` has read it. The one
+   `candidate` that got to the gate did so before that run, and was refused.
 4. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
    (`Test-Government/.github`) once each has reported, not by a click. They are not required
    today.
@@ -525,20 +526,23 @@ without a verdict ends like one that matched.
 - **No way to add users** beyond the 22 accounts.
 - **No published image or chart**: [Nothing is published yet](#nothing-is-published-yet). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
-- **Most of the pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
-  only the two checks of a pull request have, `devbox run ci` and `devbox run e2e`: no DEMO
-  check, no candidate, no publish, no release, no Renovate run. The list is at the end of that
-  page.
+- **Nothing behind the DEMO gate has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
+  the two checks have run, `devbox run ci` and `devbox run e2e`, on pull requests and on
+  `main`; the DEMO check once, started by hand; and `candidate` as far as the DEMO gate, which
+  refused. No candidate, no publish, no release, no Renovate run. The list is at the end of
+  that page.
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
-- **The scheduled DEMO check has not run.** The workflow and its scripts are written and tested
-  against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
-  whether DEMO answers one. One differing run counts as drift: nothing but the person who reads
-  the issue tells a change of DEMO from one odd answer of a shared service.
-- **On kind only, and no run of the `OK` flows yet.** `scripts/e2e.sh` builds the image and
+- **The DEMO check has run once, and not on its schedule.** A run started by hand called DEMO
+  from a GitHub runner, DEMO answered, and the verdict was `match`. No scheduled run has been
+  made, no run has ended in another verdict, and no `sk-drift` issue has been opened: those
+  paths are tested against made-up verdicts only. One differing run counts as drift: nothing
+  but the person who reads the issue tells a change of DEMO from one odd answer of a shared
+  service.
+- **On kind only.** `scripts/e2e.sh` builds the image and
   installs the chart on a kind cluster, where the image starts under the chart's security
-  settings. Its `OK` flows and its checks of the certificate are part of every run; no run of
-  the script has made them so far. What the chart itself lacks is in its
+  settings. Its `OK` flows and its checks of the certificate are part of every run, with the
+  test PKI image of `e2e/test-pki.yaml`. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same

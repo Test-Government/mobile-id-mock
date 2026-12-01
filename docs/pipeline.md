@@ -4,8 +4,10 @@ From a pull request to an image somebody rolls out. The aim: a dependency update
 all of it without a person, the checks are what decides, and green means it is safe to roll out
 in a cluster.
 
-**Only the checks of a pull request have run.** Every workflow and every script that needs a
-registry, GitHub's API or SK's DEMO was written and linted in a place that has none of them.
+**Nothing behind the DEMO gate has run.** The two checks have run on pull requests and on
+`main`, the DEMO check has run once, started by hand, and `candidate` has got as far as the
+DEMO gate, which refused. Everything that needs a registry, and the release, was written and
+linted in a place that has none.
 [The end of this page](#what-this-pipeline-has-not-done-even-once) lists what that covers. And
 **nothing has been published**: the switch is open, and no commit of `main` has become a
 candidate yet ([below](#nothing-is-published-yet)).
@@ -198,6 +200,13 @@ before it passed. A job that fails on the way can leave an untagged digest in th
 after step 6 a chart `x.y.z-dev.…`: neither is a candidate, nothing points a consumer at them,
 and `release` does not take them.
 
+A job that fails before `scripts/publish.sh` starts, while it installs its tools, has done none
+of these steps, and the commit has no candidate. A re-run does not give it one: the condition of
+the job in `publish.yml` holds only for the first attempt of a run, so a later attempt skips the
+job, and the script fails on any attempt but the first before it asks the gate or the registry.
+The next push to `main` is what publishes. This has happened once: the download of the devbox
+CLI's release archive failed, and that commit of `main` has no candidate.
+
 ## What green entitles you to
 
 For a commit of `main`, green means the run of `publish.yml` for that commit is green, the job
@@ -357,7 +366,7 @@ Then, in one pull request here:
 | Reading an `sk-drift` issue, the harvest, closing the issue | whether DEMO changed is a judgement |
 | Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
 | Closing publishing, or opening it again (`OK_FLOW`) | a pull request, whose own `e2e` run has to pass with the line it changes |
-| Repairing a failed publish | a re-run publishes nothing by rule: a new commit, or the next version's tag |
+| Repairing a failed publish | a re-run publishes nothing by rule, also when the job failed before the script started: a new commit, or the next version's tag |
 | Raising the test PKI image | its tags cannot be ordered by a tool |
 | Raising kind and its node image | the two change together, by a person, in one pull request |
 | The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
@@ -371,9 +380,11 @@ and nothing is published without it: while the switch is 0, `candidate` ends gre
 published nothing, and a tag fails. The switch is one line in one file, changed by a pull
 request whose own `e2e` run then has to pass.
 
-No commit of `main` has become a candidate so far. The README says what the first one waits for
-("Nothing is published yet"): a test PKI image with the Mobile-ID issuer pinned for `e2e`, a
-fresh match of the DEMO check, and the two packages made public after the first push.
+No commit of `main` has become a candidate so far. The test PKI image pinned for `e2e` has the
+Mobile-ID issuer, and the DEMO check has left a `match`. The README says what the first
+candidate still waits for ("Nothing is published yet"): a push to `main` whose `candidate` job
+gets to the gate while that match is fresh and about its fixtures and its probe, and the two
+packages made public after the first push.
 
 ## What is not in the pipeline
 
@@ -390,36 +401,47 @@ fresh match of the DEMO check, and the two packages made public after the first 
 
 ## What this pipeline has not done even once
 
-Everything that is not a check of a pull request. None of the following has happened, and
-each first time may fail for a reason nobody has seen. In the order in which it will first
-happen:
+Everything behind the DEMO gate, and more. None of the following has happened, and each first
+time may fail for a reason nobody has seen. In the order in which it will first happen:
 
-- In `devbox run e2e`: the `OK` flows and the checks of the certificate, which no run of the
-  script has made. The mock's graceful stop in a pod.
+- In `devbox run e2e`: the mock's graceful stop in a pod.
 - The checks `ci / ci` and `e2e / ci` being required: not yet set.
 - Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
-- In the jobs written here: devbox installed by version and checksum, without a cache. Whether
-  the binary the action installs is the one in the release's archive, whose checksum the
-  workflows carry, shows on the first such run; if it is not, the job fails there.
-- `demo-drift.yml`: a scheduled run, DEMO answering a GitHub runner at all (and what its first
-  answer looks like when it does not), a verdict uploaded, also from a run that broke, the
-  `sk-drift` issue opened, commented, the label created.
-- `scripts/drift-gate.sh` reading runs and artifacts through `gh` with the workflow's token:
-  the fields of `gh run list`, a download, the commit of a run compared with `origin/main`.
-- `publish.yml` with the switch open: `candidate` waiting for `ci` and `e2e`; what ghcr.io
+- `demo-drift.yml`: a scheduled run; what DEMO's first answer looks like when it does not
+  answer a GitHub runner; a verdict other than `match`; a verdict uploaded from a run that
+  broke; the `sk-drift` issue opened, commented, the label created.
+- `scripts/drift-gate.sh` with a run to read: the fields of a run in `gh run list`, a download,
+  the commit of a run compared with `origin/main`, the open issues counted, a gate that passes.
+- `publish.yml` behind the gate: what ghcr.io
   answers when asked for a tag of a package that does not exist yet (anything but "no such
   manifest" stops the job, by design); a builder started from the pinned BuildKit image; a multi-platform build pushed by digest without a tag;
   Grype scanning each platform from the registry; a kind node pulling the digest with the job's
   login; the packaged chart installed, then pushed as an OCI artifact; the check without a
   login, for a package that came out private and for a public one; the tag written last; a
-  second attempt publishing nothing; a refused gate ending green.
+  second attempt publishing nothing.
 - A release: a tag, the candidate's chart fetched and compared, the digest tagged again without
   a build, chart `x.y.z`, the draft release.
-- `openssl` from `devbox.json` in the `OK` flows of `e2e`.
 
-What has run: `devbox run ci` with every step named above, in a container without Docker and
-as the check `ci / ci`, and with it the stop of the mock on a signal sent to the jar; and
-`devbox run e2e` as the check `e2e / ci`, on a GitHub runner, while its `OK` flows were switched off:
-an image built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node
-image, the namespace refusing a privileged pod, the chart installed, `helm test`, the failure
-accounts, request validation, upgrade, rollback, the PKI stopped.
+What has run:
+
+- `devbox run ci` with every step named above, in a container without Docker and as the check
+  `ci / ci`, and with it the stop of the mock on a signal sent to the jar.
+- `devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows: an image
+  built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node image,
+  the test PKI of `e2e/test-pki.yaml`, the namespace refusing a privileged pod, the chart
+  installed, `helm test`, the failure accounts, request validation, the `OK` flows (the chain
+  verified and the OCSP answer verified and `good`, by `openssl`, which the run installed from
+  `devbox.json`, and the run of `CertificateProfileSpec` against the PKI), upgrade, rollback,
+  the PKI stopped.
+- `publish.yml` on a push to `main`: `ci` and `e2e` as its own jobs, `candidate` waiting for
+  both, and `release` skipped.
+- `candidate` as far as the gate, once: devbox installed by version and checksum, without a
+  cache; `scripts/publish.sh candidate` through the switch and the event; `scripts/drift-gate.sh`
+  asking GitHub with the job's token, at a time when `demo-drift.yml` had no run. It refused
+  ("no run of demo-drift.yml on main has left a verdict"), the summary said "Nothing was
+  published", and the job ended green. On the next push the job failed before the script:
+  the download of the devbox CLI's release archive failed.
+- `demo-drift.yml`, once, started by hand on `main`: devbox installed by version and checksum
+  in both jobs, DEMO answering a GitHub runner (10 cases, 14 requests), the verdict `match`
+  uploaded as the artifact `demo-verdict` and downloaded by the second job, where
+  `scripts/drift-issue.sh` found nothing to tell.
