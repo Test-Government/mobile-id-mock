@@ -586,3 +586,17 @@ mock's own choice. These are all of them:
 - **Compression**: the mock never compresses an answer.
 - Whatever the HTTP server refuses before the application sees a request (a request line or a header
   it cannot parse) is the server's own answer, not the error body.
+
+## Contributing, security, licence
+
+- **Contributing**: how a change gets in is the organisation's
+  [CONTRIBUTING.md](https://github.com/Test-Government/.github/blob/main/CONTRIBUTING.md); the
+  rules of this repository are in [`AGENTS.md`](AGENTS.md).
+- **Security**: report a vulnerability with "Report a vulnerability" on this repository's
+  [Security tab](https://github.com/Test-Government/mobile-id-mock/security), not in a public
+  issue. The organisation's
+  [SECURITY.md](https://github.com/Test-Government/.github/blob/main/SECURITY.md) says what is in
+  scope and what to expect.
+- **Licence**: MIT ([`LICENSE`](LICENSE)). The shadow jar (`mobile-id-mock-<version>-all.jar`)
+  carries the licence and notice files its dependencies ship, under `META-INF/`; several of them
+  have the same entry name, so a tool that unpacks the jar keeps one of each name.
