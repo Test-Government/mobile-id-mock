@@ -81,8 +81,8 @@ was seen to do.
 - The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
   listens, whether or not the PKI is there: point a probe at it.
 - A build from the `Dockerfile` carries no labels; the publishing workflow adds them
-  (`org.opencontainers.image.*`: source, revision, version, created). No image is published:
-  see [Publishing is closed](#publishing-is-closed).
+  (`org.opencontainers.image.*`: title, description, source, url, revision, version, created,
+  licenses). No image is published: see [Publishing is closed](#publishing-is-closed).
 
 ## Run with the test PKI
 
