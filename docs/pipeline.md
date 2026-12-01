@@ -108,19 +108,22 @@ could remove any of these. The review of the pull request is what holds that.
 **The gate** (`scripts/drift-gate.sh`) runs before anything is published. It reads the runs of
 `demo-drift.yml`, newest first, and counts only those on `main`, started by the schedule or by a
 person, whose commit is a commit of `main` (a run started on a tag called `main`, or from a pull
-request, counts for nothing). It passes when:
+request, counts for nothing). It passes when all six of these hold, the six in the
+script's header:
 
-1. the first run that is not `no-verdict` ended well, on its first attempt, and left a verdict
-   file about the commit it ran from. A run that failed or was cancelled, a re-run, a run
-   without the file, a file that cannot be read and a verdict `broken` are not passed over: the
-   probe did not work, and no older `match` counts until a run works again;
-2. that verdict is a `match`;
-3. it is at most 8 days old;
-4. it is about what the commit at hand has: the same tree of the fixtures and the same tree of
+1. there is a newest verdict: a run whose verdict is `no-verdict` is passed over, and the first
+   run that is anything else decides;
+2. that run ended well, on its first attempt, and left a verdict file that can be read, about
+   the commit it ran from. A run that failed or was cancelled, a re-run, a run without the
+   file, a file that cannot be read and a verdict `broken` are not passed over: the probe did
+   not work, and no older `match` counts until a run works again;
+3. that verdict is a `match`;
+4. it is at most 8 days old;
+5. it is about what the commit at hand has: the same tree of the fixtures and the same tree of
    the probe's code;
-5. no `sk-drift` issue is open.
+6. no `sk-drift` issue is open.
 
-The gate asks GitHub, git and the clock, and takes none of the five from its environment. Its
+The gate asks GitHub, git and the clock, and takes none of the six from its environment. Its
 tests give it made-up runs and verdicts through variables named `DRIFT_…`, which it reads only
 when called with `--test`; `scripts/publish.sh` calls it without, and a live call that finds
 such a variable set fails instead of passing.
@@ -130,7 +133,7 @@ differently:
 
 | | Means | `candidate` (a push to `main`) | `release` (a tag) |
 |---|---|---|---|
-| **refused** | the gate worked and one of the five does not hold | green, and the summary says "Nothing was published: the DEMO gate refused" with the reason | red: a tag asked for a release there cannot be |
+| **refused** | the gate worked and one of the six does not hold | green, and the summary says "Nothing was published: the DEMO gate refused" with the reason | red: a tag asked for a release there cannot be |
 | **failed** | the gate could not work: GitHub did not answer, no token, no `origin/main`, a test input in the environment | red | red |
 
 So a drift, a stale match or a probe that broke does not turn `main` red on every push: the
