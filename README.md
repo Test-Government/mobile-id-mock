@@ -40,11 +40,102 @@ How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 ## Run
 
 ```bash
+devbox run ci                # the gate, and all that CI runs: the checks of scripts/ci.sh, ./gradlew build among them
 ./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
 ./gradlew run                # serve on :8080
 curl localhost:8080/health   # {"status":"ok"}
 java -jar build/libs/mobile-id-mock-*-all.jar
 ```
+
+The build needs a JDK 25. [Devbox](https://www.jetify.com/devbox) provides it and the gate's other
+tools from `devbox.json` (`devbox run ci`, or `devbox shell` and then the `./gradlew` lines above);
+with a JDK 25 of your own, `./gradlew` works without Devbox.
+
+### Container image
+
+`Dockerfile` builds the image in two stages: the jar on a JDK 25, then a JRE 25 that holds the jar
+and nothing else of the build. The base images are pinned by tag and digest.
+
+```bash
+docker build -t mobile-id-mock:local .
+docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
+```
+
+**Neither line has run from this repository.** The gate lints the `Dockerfile` (hadolint) and
+builds no image from it; what is said below is what the file asks for, not what an image was seen
+to do.
+
+- The process is the JVM, as user 65532 (not root), listening on 8080 (`PORT`). No shell takes part.
+- The root file system may be read-only. The mock writes no file; the JVM needs a writable `/tmp`.
+- The heap follows the container's memory limit: the image sets
+  `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`, three quarters of the limit. Set the variable to
+  change that. Without a limit the JVM sizes itself by the memory of the machine.
+- The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
+  listens, whether or not the PKI is there: point a probe at it.
+- The image carries no labels; a publishing workflow adds them. No image is published.
+
+## Run with the test PKI
+
+```bash
+docker compose up --build
+```
+
+**This has not run from this repository either**: nothing has started the compose file. What
+follows describes what it is written to do.
+
+[`docker-compose.yml`](docker-compose.yml) starts the mock next to
+[ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), pinned by tag and digest.
+
+**An `OK` flow does not work with it yet.** It needs a release of the PKI that has a Mobile-ID
+issuer, the CA that `PKI_CA` names, and there is none. With the pinned image, whatever answers with
+a certificate or a signature is HTTP 500: the certificate request of every account but 05 and the
+sessions of the accounts 01 to 04. Request validation, the sessions of the accounts 05 to 11 and
+the wiring described here work without that CA.
+
+Every port the compose file publishes is bound to the host's loopback address (`127.0.0.1`): the
+mock's 8080 and the PKI's 8180, 8181 and 8082. The PKI's management API issues certificates and
+hands out their private keys to whoever reaches it, so it is not for the network. `devbox run ci`
+refuses a published port without that prefix.
+
+### Three kinds of address
+
+They are set on three different parties, and mixing them up is the usual mistake.
+
+| | Address | Who is configured with it | Who calls it |
+| --- | --- | --- | --- |
+| 1 | The mock's own: `http://mobile-id-mock:8080/mid-api` inside the compose network, `http://localhost:8080/mid-api` from the host | the relying party | the relying party |
+| 2 | The PKI's management API, port 8082: `PKI_BASE_URL` | the mock | the mock, nobody else |
+| 3 | The addresses inside each certificate: the issuer's certificate and CRL (`PKI_HTTP_BASE`, port 8080) and the OCSP responder (`PKI_OCSP_BASE`, port 8081) | **the PKI** | whoever validates the certificate: the relying party |
+
+- The mock never calls the addresses of kind 3 and has no setting for them. It also needs no
+  setting for its own address: no answer of the Mobile-ID API contains one.
+- The PKI writes the addresses of kind 3 into a certificate when it issues it, and they have to
+  resolve **where the certificate is validated**. A certificate has one set of them, so one PKI
+  serves relying parties in one place:
+  - **in the compose network** (the default): `http://eid-test-pki:8080` and
+    `http://eid-test-pki:8081`, the PKI's service name;
+  - **on the host** (a test run, an IDE): the service name does not resolve there. Start with
+    `PKI_HTTP_BASE=http://localhost:8180 PKI_OCSP_BASE=http://localhost:8181 docker compose up --build`:
+    the compose file passes both to the PKI and publishes its two ports under those numbers, on
+    loopback. A container cannot validate such a certificate, because `localhost` is the container
+    itself.
+- A change of these two settings reaches certificates issued afterwards. Recreate the PKI
+  container and restart the mock to have every certificate with the same addresses.
+- The PKI's CA certificates are part of its image and carry the addresses they were made with,
+  whatever the two settings say. Give the relying party the issuing CA and its root as trusted
+  (the PKI serves them on port 8080, under `/certs/` and `/trust/`), so that it never follows an
+  address inside a CA certificate.
+
+### Order
+
+1. The PKI. `depends_on` holds the mock back until the PKI's health check passes.
+2. The mock. **Restart it whenever the PKI container was recreated** (`docker compose restart
+   mobile-id-mock`): the PKI loses its issued certificates with its container, and a mock that kept
+   running serves certificates the PKI's OCSP responder and CRL know nothing about.
+3. The relying party, once it can fetch what it trusts from the PKI.
+
+The mock itself starts without the PKI and answers `/health` without it; it asks the PKI when the
+first request needs a certificate.
 
 ## API
 
@@ -141,6 +232,9 @@ never has a phone or identity number.
 | `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
 | `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
 | `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
+
+The addresses inside a certificate (issuer certificate, CRL, OCSP) are not the mock's to
+configure: they are set on the PKI. See [Three kinds of address](#three-kinds-of-address).
 
 ## Compared with DEMO
 
@@ -248,6 +342,13 @@ the selected cases (core: at most 20 requests, in practice 14; full: at most 103
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
 not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
 
+## Working on the mock
+
+- [`AGENTS.md`](AGENTS.md): the rules a change has to keep, for people and agents alike.
+- [`docs/adr/`](docs/adr/README.md): the decisions behind the design, one file each.
+- [`refs/`](refs/README.md): how to get SK's documentation next to the code for reading
+  (`./gradlew fetchRefs`), and why none of it is committed.
+
 ## Known gaps
 
 - **Certificates.** ee-eid-test-pki has no Mobile-ID issuer and no Mobile-ID leaf profile, and
@@ -266,7 +367,8 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No Dockerfile, no CI, no scheduled `demoSync`.** A drift is reported by one failing run: nothing
+- **No published image, no scheduled `demoSync`.** CI runs `devbox run ci` and nothing else: it
+  lints the `Dockerfile`, and nothing builds an image from it or runs one. A drift of DEMO is reported by one failing run: nothing
   tells a drift from one odd answer of a shared service.
 
 ## Known differences

@@ -1,0 +1,8 @@
+# The build stage gets what compiles the jar and nothing else: no host build output, no tests,
+# no git history, nothing fetched into refs/.
+*
+!gradlew
+!settings.gradle.kts
+!build.gradle.kts
+!gradle
+!src/main

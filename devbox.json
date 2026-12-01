@@ -1,0 +1,14 @@
+{
+  "packages": {
+    "temurin-bin-25": "latest",
+    "gitleaks":       "latest",
+    "shellcheck":     "latest",
+    "hadolint":       "latest",
+    "actionlint":     "latest"
+  },
+  "shell": {
+    "scripts": {
+      "ci": ["sh scripts/ci.sh"]
+    }
+  }
+}

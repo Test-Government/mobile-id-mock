@@ -1,0 +1,19 @@
+# The whole of this repository's CI: the organisation's shared job, which runs `devbox run ci`
+# (devbox.json, scripts/ci.sh) and nothing else. A check is added there, not here.
+# From Test-Government/.github, templates/ci-caller.yml. The check it reports is "ci / ci".
+#
+# No path filter: a required check must report on every pull request, or the pull request can
+# never merge.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: Test-Government/.github/.github/workflows/ci.yml@main

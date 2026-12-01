@@ -1,0 +1,24 @@
+# Decisions
+
+One file per decision, numbered. A record is not edited after it is accepted, except its status
+when a later one replaces it. Format: context, decision, consequences, and the evidence the
+decision rests on. Write one when a choice would otherwise be argued again or quietly undone;
+anything smaller is a commit message.
+
+Evidence is cited by name:
+
+- a fixture by its file name without `.json`, under `src/test/resources/demo`: what SK's DEMO
+  service answered;
+- a spec or class by its name, under `src/test/groovy` or `src/main/java`;
+- SK's API document as `MID-API §n`: section `n` of the `README.md` of
+  [SK-EID/MID](https://github.com/SK-EID/MID). `refs/SOURCES.tsv` has the revision the sections
+  were read in and the names of SK's other material (`refs/README.md`).
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-own-test-accounts.md) | The mock has its own test accounts, not DEMO's users | accepted 2026-11-27 |
+| [0002](0002-fixtures-hold-answers-not-users.md) | A fixture holds the raw answer with placeholders, certificate profiles and signature facts | accepted 2026-11-27 |
+| [0003](0003-no-framework-default-on-the-wire.md) | Nothing on the wire is a framework's default | accepted 2026-11-27 |
+| [0004](0004-certificates-from-the-test-pki.md) | Certificates come from ee-eid-test-pki at run time; the mock holds no key material | accepted 2026-11-27 |
+| [0005](0005-own-choices-are-listed.md) | Where DEMO's answer is not known, the mock's choice is listed in the README | accepted 2026-11-27 |
+| [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | accepted 2026-11-27 |
