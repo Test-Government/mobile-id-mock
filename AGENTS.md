@@ -32,8 +32,9 @@ without Docker cannot run it; say so, do not claim it.
 Both report on a pull request (`ci / ci`, `e2e / ci`) and are meant to be required checks.
 Neither is required today: that is made so in the organisation's tofu, after each has reported
 once. On `main` publishing waits for both. `docs/pipeline.md` has the whole pipeline; read it
-before changing a script it names. **None of it but the two checks of a pull request has run**: a claim that the DEMO check, a
-candidate, a publish, a release or a Renovate run works is a claim nobody has checked.
+before changing a script it names. **Nothing behind the DEMO gate has run**, and the last section
+of that page says what has: a claim that a candidate, a publish, a release, a Renovate run or
+any other step it lists as never done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
