@@ -13,7 +13,7 @@ chart for it can promise, and each has an obvious, wrong way out.
 - **Certificates come from ee-eid-test-pki at run time** ([0004](0004-certificates-from-the-test-pki.md)).
   The mock has a default for `PKI_BASE_URL`, the service name of the compose file. A chart
   usually has a default for every value.
-- **The mock is configured by eight environment variables** (`config/MockConfig`). Consumers want
+- **The mock is configured by nine environment variables** (`config/MockConfig`). Consumers want
   an application's settings passed through as they are, not renamed key by key; a schema that
   refuses unknown keys is what catches a misspelt one.
 
@@ -29,8 +29,8 @@ chart for it can promise, and each has an obvious, wrong way out.
    its Service; the mock's own default would be a guess that renders, installs and passes its
    probes, and shows only when the first `OK` flow answers 500.
 3. **Settings keep the mock's names.** `config` is a map whose keys are the mock's environment
-   variables (`RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`); the schema
-   lists them, types them and refuses any other. The three PKI settings are under `pki`, where
+   variables (`RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`,
+   `STOP_TIMEOUT_MS`); the schema lists them, types them and refuses any other. The three PKI settings are under `pki`, where
    the required one is. `PORT` is the chart's. Anything else goes through `extraEnv`, which is
    open, except that it may not name a variable the chart already sets.
 4. **The security profile is not a value.** The pod's and the containers' security contexts are
