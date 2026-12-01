@@ -12,12 +12,12 @@
 # says nothing about the image; what a run installs is printed ("the pod runs …").
 #
 #   E2E_OK_FLOW=1   also run the OK flows and the checks of the certificate (chain, OCSP,
-#                   profile). The default is OK_FLOW in scripts/ok-flow.sh, which is 0, and it
-#                   FAILS when switched on today: the pinned test PKI has no Mobile-ID issuer,
-#                   so the mock answers 500 wherever a certificate is needed (README, "Known
-#                   gaps"). The variable can switch the checks on for one run; it cannot switch
-#                   them off once scripts/ok-flow.sh has them on, because publishing rests on
-#                   them from then on.
+#                   profile). The default is OK_FLOW in scripts/ok-flow.sh, which is 1: they
+#                   run, and the variable cannot switch them off, because publishing rests on
+#                   them. It matters only while that file says 0, when it switches them on for
+#                   one run. They need the test PKI of e2e/test-pki.yaml to have the Mobile-ID
+#                   issuer the chart names (pki.ca): with an image that lacks it the mock
+#                   answers 500 wherever a certificate is needed, and the run fails there.
 #   E2E_CHART       a packaged chart (scripts/chart-package.sh) in place of helm/mobile-id-mock.
 #                   Nothing is built, scanned or loaded then: the package is installed with its
 #                   own default image, which is a digest in a registry, and the node pulls it.
@@ -384,7 +384,8 @@ if [ "$E2E_OK_FLOW" = 1 ]; then
     grep -q 'leaf.pem: good' "$work/ocsp.txt" || fail "OCSP does not answer good for the mock's certificate"
     grep -q 'Response verify OK' "$work/ocsp.txt" || fail "the OCSP answer does not verify"
 
-    # The profile: the comparison of a PKI leaf with DEMO's, which the build skips as PENDING.
+    # The profile: the comparison of a PKI leaf with DEMO's, which the build skips because it
+    # has no PKI to ask (CertificateProfileSpec runs it when MID_PKI_BASE_URL is set).
     #
     # NO GRADLE WITH E2E_CHART. scripts/publish.sh calls this script with E2E_CHART while it
     # holds the token that writes the published packages and a Docker login made with it, and
@@ -403,12 +404,7 @@ if [ "$E2E_OK_FLOW" = 1 ]; then
 else
     step "OK flows: SWITCHED OFF (E2E_OK_FLOW=0)"
     printf 'Not run: the OK flows, the chain, OCSP and the profile of the certificate.\n'
-    printf 'The pinned test PKI has no Mobile-ID issuer (README, "Known gaps").\n'
-    # What the mock does instead is its defined failure, and that much is checked.
-    request POST "$mid/mid-api/certificate" "$(certificate_body 01)"
-    expect_status 500 "certificate of account 01 with a PKI that lacks the CA"
-    expect_member .error 'Internal error' "certificate of account 01 with a PKI that lacks the CA"
-    printf 'certificate of account 01: 500 Internal error, as long as the PKI lacks the CA\n'
+    printf 'scripts/ok-flow.sh has them off, and with them publishing.\n'
 fi
 
 # --- upgrade and rollback ----------------------------------------------------------------

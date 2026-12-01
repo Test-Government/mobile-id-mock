@@ -53,8 +53,9 @@ differences" or "Known gaps". The build holds the mock to this with three checks
    (`src/test/resources/demo`), which hold what DEMO answered.
 3. **Its certificates have the profile of DEMO's.** `demo/CertificateProfileSpec`: the profiles are
    in the fixtures. The build runs the round trip that proves the tests' certificates have them.
-   The comparison of a certificate from ee-eid-test-pki is written and skipped until that PKI
-   issues Mobile-ID certificates (`README.md`, "Known gaps").
+   The comparison of a certificate from ee-eid-test-pki is the last case of that spec. It needs a
+   PKI to ask: `devbox run e2e` runs it against the PKI of its cluster, `./gradlew build` skips it
+   (`README.md`, "Known gaps").
 
 When one of them fails, the change is wrong, not the check. A comparison is never loosened to
 make a build pass.

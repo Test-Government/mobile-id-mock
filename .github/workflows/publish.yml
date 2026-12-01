@@ -6,8 +6,8 @@
 #   tag v*         release: the candidate's digest gets the tag vx.y.z (no build), chart x.y.z,
 #                  a draft GitHub release
 #
-# Publishing is CLOSED today: scripts/publish.sh publishes nothing while OK_FLOW in
-# scripts/ok-flow.sh is 0 (README, "Publishing is closed").
+# The switch: scripts/publish.sh publishes nothing while OK_FLOW in scripts/ok-flow.sh is 0.
+# It is 1 (README, "Nothing is published yet").
 #
 # The organisation's rules for a workflow that publishes, and where they are kept:
 # - only a push, only the first attempt of a run: the `if` of the two publishing jobs, and once

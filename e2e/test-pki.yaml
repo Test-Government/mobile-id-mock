@@ -24,7 +24,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: eid-test-pki
-          image: ghcr.io/test-government/ee-eid-test-pki:sha-8b3ea14@sha256:fabba3a4913355ca4297dc8aaee8010e67cc16bb83a3039575630cd16a087425
+          image: ghcr.io/test-government/ee-eid-test-pki:sha-793692d@sha256:388ae33ae15dc0faa6ef9d96be38991127e8683c5b9a074edca615d43e24324a
           env:
             # Written into every certificate the PKI issues: where its issuer's certificate and
             # CRL and its OCSP responder are, for a relying party anywhere in this cluster.

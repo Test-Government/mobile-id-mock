@@ -19,9 +19,9 @@ Gradle. Tests: Spock + rest-assured. Signing uses the JDK's own providers.
 
 Certificates aren't embedded: the mock fetches each user's leaves and keys at runtime from
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) (`PKI_BASE_URL`, issuing CA
-`PKI_CA`), so a client's OCSP/CRL validation resolves against that PKI. **That PKI does not issue
-Mobile-ID certificates yet**; until it does, an OK flow needs a `CertificateProvider` of the caller's
-own, as the tests have. See [Known gaps](#known-gaps).
+`PKI_CA`), so a client's OCSP/CRL validation resolves against that PKI. **An `OK` flow needs a PKI
+that has the Mobile-ID issuer `PKI_CA` names**; without one it needs a `CertificateProvider` of the
+caller's own, as the tests have. See [Run with the test PKI](#run-with-the-test-pki).
 
 How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 
@@ -108,7 +108,7 @@ was seen to do.
   listens, whether or not the PKI is there: point a probe at it.
 - A build from the `Dockerfile` carries no labels; the publishing workflow adds them
   (`org.opencontainers.image.*`: title, description, source, url, revision, version, created,
-  licenses). No image is published: see [Publishing is closed](#publishing-is-closed).
+  licenses). No image is published yet: see [Nothing is published yet](#nothing-is-published-yet).
 
 ## Run with the test PKI
 
@@ -122,11 +122,11 @@ follows describes what it is written to do.
 [`docker-compose.yml`](docker-compose.yml) starts the mock next to
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki), pinned by tag and digest.
 
-**An `OK` flow does not work with it yet.** It needs a release of the PKI that has a Mobile-ID
-issuer, the CA that `PKI_CA` names, and there is none. With the pinned image, whatever answers with
-a certificate or a signature is HTTP 500: the certificate request of every account but 05 and the
-sessions of the accounts 01 to 04. Request validation, the sessions of the accounts 05 to 11 and
-the wiring described here work without that CA.
+**An `OK` flow needs a PKI image that has the Mobile-ID issuer**, the CA that `PKI_CA` names
+(`community-eidq2021e`). With an image that lacks it, whatever answers with a certificate or a
+signature is HTTP 500: the certificate request of every account but 05 and the sessions of the
+accounts 01 to 04. Request validation, the sessions of the accounts 05 to 11 and the wiring
+described here work without that CA.
 
 Every port the compose file publishes is bound to the host's loopback address (`127.0.0.1`): the
 mock's 8080 and the PKI's 8180, 8181 and 8082. The PKI's management API issues certificates and
@@ -192,12 +192,15 @@ finding with a published fix fails; what was accepted, until when and why is in
 [kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
 installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
 `helm test`, and then asks the mock through a node port: health and version, one session per
-failure account, request validation, an upgrade and a rollback, and the PKI stopped. It needs
-a Docker daemon; the `e2e` workflow runs it on every pull request.
+failure account, request validation, the `OK` flows, an upgrade and a rollback, and the PKI
+stopped. It needs a Docker daemon; the `e2e` workflow runs it on every pull request.
 
-Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind `OK_FLOW` in
-[`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 0: they cannot pass until the test PKI has
-a Mobile-ID issuer ([Known gaps](#known-gaps)).
+The `OK` flows are a certificate, a signature and an authentication of account 01, and the
+checks of the certificate behind them: its chain under the PKI's CA and root, the answer of the
+OCSP responder it names, and the profile of a PKI leaf against DEMO's (`CertificateProfileSpec`).
+They are switched by `OK_FLOW` in [`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 1, and
+they need the test PKI of [`e2e/test-pki.yaml`](e2e/test-pki.yaml) to have the Mobile-ID issuer:
+with an image that lacks it the run fails at the first of them.
 
 ## Pipeline and releases
 
@@ -207,44 +210,39 @@ entitles somebody to roll out, how a dependency update travels from Renovate's p
 a release, what stays manual, and what has not happened even once.
 [`docs/releasing.md`](docs/releasing.md) has the versions and how an owner releases.
 
-In short, once publishing is open: every commit of `main` that passes `ci`, `e2e` and the DEMO
-gate is published as a candidate, image
+In short: every commit of `main` that passes `ci`, `e2e` and the DEMO gate is published as a
+candidate, image
 `ghcr.io/test-government/mobile-id-mock:sha-<7 digits of the commit>` and a chart
 `x.y.z-dev.…` at `oci://ghcr.io/test-government/charts/mobile-id-mock` that runs it by digest.
 The tag is written last, after that digest was scanned and installed on kind from that chart.
 An owner's tag `vx.y.z` gives that same digest the tag `vx.y.z`, without a build, and publishes
 chart `x.y.z`. There is no `latest`. Nothing is signed.
 
-### Publishing is closed
+### Nothing is published yet
 
-**No image and no chart is published, and none will be until this changes.** The rule of this
-mock is that nothing is published unless API, signing and certificates are shown to match SK's
-DEMO. The certificate third cannot be shown: the test PKI does not issue Mobile-ID certificates,
-so no check can run an `OK` flow of the deployed mock or look at the certificate behind it.
+**No image and no chart has been published.** The rule of this mock is that nothing is
+published unless API, signing and certificates are shown to match SK's DEMO, and a push to
+`main` is held to all three before it publishes. What stands before the first candidate:
 
-The pipeline is complete and closed by one line, `OK_FLOW=0` in
-[`scripts/ok-flow.sh`](scripts/ok-flow.sh). With it, `scripts/e2e.sh` leaves the `OK` flows
-out, a push to `main` ends green having published nothing, and a release tag fails.
-
-To open it, all of this has to be true:
-
-1. [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) has a release with a
-   Mobile-ID issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile.
-2. `docker-compose.yml` and `e2e/test-pki.yaml` pin that release, by tag and digest.
-3. One pull request sets `OK_FLOW=1`, and its own `e2e` check passes: `OK` flows for signing
-   and authentication, the certificate under the PKI's CA and root, OCSP `good`, and the
-   profile of a PKI leaf equal to DEMO's (`CertificateProfileSpec`, run and not skipped).
-4. The scheduled DEMO check has a `match` for the fixtures of that commit that is at most
-   8 days old, and no `sk-drift` issue is open. That gate is separate from the switch and stays
-   in force afterwards.
-5. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
+1. The switch, `OK_FLOW` in [`scripts/ok-flow.sh`](scripts/ok-flow.sh), is 1. With it
+   `scripts/e2e.sh` runs the `OK` flows for signing and authentication on every pull request
+   and every push, with the certificate under the PKI's CA and root, OCSP `good`, and the
+   profile of a PKI leaf equal to DEMO's (`CertificateProfileSpec`, run and not skipped), and
+   nothing outside that file can leave them out. At 0 the script leaves them out, a push to
+   `main` ends green having published nothing, and a release tag fails: the setting for a time
+   without a test PKI that issues Mobile-ID certificates.
+2. `docker-compose.yml` and `e2e/test-pki.yaml` have to pin, by tag and digest, an image of
+   [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) that has a Mobile-ID
+   issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile. With an image that lacks
+   them the `e2e` check fails at the first `OK` flow, on the pull request and on `main`.
+3. The scheduled DEMO check has a `match` for the fixtures of the commit, reached by the probe
+   of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check has
+   not run yet.
+4. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
    (`Test-Government/.github`) once each has reported, not by a click. They are not required
    today.
-6. After the first push, an owner makes the two packages on ghcr.io public. That push fails
+5. After the first push, an owner makes the two packages on ghcr.io public. That push fails
    with a message that names them and publishes no candidate; the next one does.
-
-From that pull request on the `OK` flows are part of every `e2e` run and cannot be switched off
-from outside the file.
 
 ## API
 
@@ -382,7 +380,9 @@ the fixtures (`pki/TestCerts`), and `demo/CertificateProfileSpec` reads the prof
 certificate back and expects the same profile. That is a round trip. It proves that the reader and the
 builder of profiles agree on everything a profile holds, so the replay above runs with certificates of
 DEMO's shape, and it proves nothing about the certificates the mock serves outside the tests. That
-comparison is the pending one under [Known gaps](#known-gaps).
+comparison is the last case of the same spec, a leaf of the test PKI against DEMO's profile: it
+needs a PKI to ask, so `./gradlew build` skips it and `devbox run e2e` runs it
+([Known gaps](#known-gaps)).
 
 ### Fixtures: answers, not users
 
@@ -503,12 +503,13 @@ without a verdict ends like one that matched.
 
 ## Known gaps
 
-- **Certificates.** ee-eid-test-pki has no Mobile-ID issuer and no Mobile-ID leaf profile, and
-  `PKI_CA` names a CA it does not have, so an `OK` flow works only with a `CertificateProvider` of the
-  caller's own. The comparison of a PKI leaf with DEMO's profile is written and skipped
-  (`CertificateProfileSpec`, "PENDING"); it runs with `MID_PKI_BASE_URL` set. The fixtures hold the
-  profiles the PKI has to produce: those of eight DEMO certificates, for signing and authentication,
-  of three chains.
+- **Certificates.** An `OK` flow needs an ee-eid-test-pki that has the Mobile-ID issuer `PKI_CA`
+  names; with a PKI that lacks it, it works only with a `CertificateProvider` of the caller's own.
+  The comparison of a PKI leaf with DEMO's profile (`CertificateProfileSpec`) needs a PKI as well:
+  it runs with `MID_PKI_BASE_URL` set, which `devbox run e2e` does, and `./gradlew build` skips it.
+  The fixtures hold the profiles of eight DEMO certificates, for signing and authentication, of
+  three chains; a PKI leaf is compared with two of them, the signing and the authentication
+  certificate of one chain.
 - **One profile per leaf type.** DEMO issues different users certificates of different chains, with an
   EC or an RSA key and with the common name in different orders. The mock asks the PKI for one kind;
   only the tests' provider builds the others.
@@ -519,7 +520,7 @@ without a verdict ends like one that matched.
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image or chart**: [Publishing is closed](#publishing-is-closed). `devbox run ci`
+- **No published image or chart**: [Nothing is published yet](#nothing-is-published-yet). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
 - **Most of the pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
   only the two checks of a pull request have, `devbox run ci` and `devbox run e2e`: no DEMO
@@ -531,10 +532,10 @@ without a verdict ends like one that matched.
   against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
   whether DEMO answers one. One differing run counts as drift: nothing but the person who reads
   the issue tells a change of DEMO from one odd answer of a shared service.
-- **On a cluster without `OK` flows, and on kind only.** `scripts/e2e.sh` builds the image and
+- **On kind only, and no run of the `OK` flows yet.** `scripts/e2e.sh` builds the image and
   installs the chart on a kind cluster, where the image starts under the chart's security
-  settings. Its `OK` flows and its checks of the certificate are switched off until the test PKI
-  issues Mobile-ID certificates, and have not run. What the chart itself lacks is in its
+  settings. Its `OK` flows and its checks of the certificate are part of every run; no run of
+  the script has made them so far. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same
