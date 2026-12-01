@@ -1,6 +1,6 @@
 # What this chart is held to
 
-The organisation's chart criteria, as they apply to this chart, each with its state:
+The criteria this chart is held to are the ones listed in this file, each with its state:
 
 - **met**: the named test or gate proves it. Tests are cases of the helm-unittest suites in
   [`tests/`](tests) (`suite: "case"`); gates are steps of `scripts/chart.sh`, which
