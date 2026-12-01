@@ -334,6 +334,9 @@ never has a phone or identity number.
 | `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
 | `STOP_TIMEOUT_MS`     | `20000`                                | Time open requests get to finish when the mock is stopped |
 
+A variable that is not set, or is blank, is read from the Java system property of the same name
+(`java -DPORT=9090 -jar …`); the default applies when neither has a value.
+
 The addresses inside a certificate (issuer certificate, CRL, OCSP) are not the mock's to
 configure: they are set on the PKI. See [Three kinds of address](#three-kinds-of-address).
 
