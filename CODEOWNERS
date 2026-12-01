@@ -1,7 +1,6 @@
-# With require_code_owner_review on (the organisation's tofu, off by default), a pull request
-# touching an owned path needs an approving review from one of its owners. GitHub semantics: the
-# LAST matching pattern wins, and a pattern with no owner removes ownership. General rows first,
-# carve-outs last.
+# With require_code_owner_review on (tofu/github, off by default), a pull request touching an owned
+# path needs an approving review from one of its owners. GitHub semantics: the LAST matching
+# pattern wins, and a pattern with no owner removes ownership. General rows first, carve-outs last.
 #
 # A team as owner (@Test-Government/maintainers) must have write access to the repository and be
 # visible; individual handles work without that.
