@@ -1,0 +1,418 @@
+# The pipeline
+
+From a pull request to an image somebody rolls out. The aim: a dependency update passes through
+all of it without a person, the checks are what decides, and green means it is safe to roll out
+in a cluster.
+
+**Only the checks of a pull request have run.** Every workflow and every script that needs a
+registry, GitHub's API or SK's DEMO was written and linted in a place that has none of them.
+[The end of this page](#what-this-pipeline-has-not-done-even-once) lists what that covers. And
+**publishing is closed**: the pipeline is complete and publishes nothing
+([below](#publishing-is-closed)).
+
+## The parts
+
+| When | What runs | Where it is written |
+|---|---|---|
+| A pull request | the checks `ci / ci` and `e2e / ci` | `.github/workflows/ci.yml`, `e2e.yml`; `scripts/ci.sh`, `scripts/e2e.sh` |
+| A push to `main` (a merge) | `ci` and `e2e` again, then `candidate` | `.github/workflows/publish.yml`; `scripts/publish.sh` |
+| A tag `vx.y.z`, made by an owner | `release` | the same |
+| Tuesdays, or when a person starts it | the DEMO check | `.github/workflows/demo-drift.yml`; `scripts/demo-drift.sh` |
+
+A workflow step is one line that calls a script. The scripts run on a laptop with the tools of
+`devbox.json`, as far as the laptop has what they need.
+
+`ci / ci` and `e2e / ci` are meant to be required checks of `main`. **Neither is required
+today**: a check can be made required only after it has reported once, and it is made so in the
+organisation's tofu (`Test-Government/.github`, `tofu/github/variables.tf`, `required_checks`
+of this repository), not by a click. Until then a pull request can be merged with a red check,
+and what holds is the person who merges.
+
+Every workflow that publishes or calls DEMO runs only in `Test-Government/mobile-id-mock`: a
+fork has the same files, and there the jobs are skipped and the scripts refuse.
+
+## What each check proves
+
+**`devbox run ci`** needs no Docker, no cluster, no credential, and calls neither DEMO nor
+GitHub.
+
+| Step | Proves |
+|---|---|
+| gitleaks, shellcheck, hadolint, actionlint, zizmor, renovate-config-validator | no committed secret; the scripts, the Dockerfile, the workflows and `renovate.json` are well formed; actions are pinned by commit and no job has a wider token than it says |
+| `awk` on `docker-compose.yml` | every port the compose file publishes is bound to loopback (`127.0.0.1`), and it publishes at least one |
+| `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
+| `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
+| `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; without `--test` it fails on every one of its test inputs; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
+| `scripts/publish-test.sh` | the versions are formed as documented; publishing is closed while the switch is off; with the switch open, in a made-up repository with stand-ins for the registry: the order of a candidate (the tag last), what a release requires, that a refused gate ends green and a failed one red, that nothing is written twice or on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; from the text of the workflows, that no job written here restores a cache and that each installs the same devbox, named by version and checksum; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
+| `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
+| `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile is written and skipped (README, "Known gaps") |
+| `git diff --exit-code -- docs/openapi.json` | the committed OpenAPI document is the one the build writes from the annotations in the code |
+
+**`devbox run e2e`** needs Docker. It builds the image from the `Dockerfile` for the machine's
+platform, scans it (a High or Critical finding with a published fix fails), and installs the
+chart on a kind cluster next to the test PKI, in a namespace that enforces the Pod Security
+"restricted" profile. It first shows that the namespace does refuse (a privileged pod, asked
+for with `--dry-run=server`, is turned down by that profile), so that "the chart's pods were
+admitted" says something. It proves that the image starts as the chart runs it (not root,
+read-only root file system), that `helm test` passes, that the mock answers from outside the pod
+(health, version, one flow per failure account, request validation), that an upgrade and a
+rollback work, and that the mock stays up and says so when the PKI is gone. With `OK_FLOW=1` it
+also proves an `OK` flow and the certificate behind it: the chain, OCSP, the profile.
+
+What it installs is in its log ("the pod runs …"): the image it built, loaded into the node and
+never pulled; or, when `scripts/publish.sh` calls it, a packaged chart with that package's own
+default image, a digest the node pulls from the registry.
+
+**The DEMO check** proves that SK's DEMO service still answers the core cases as the fixtures
+say: API, certificates and signatures. The build proves the mock against the fixtures; this
+proves the fixtures against DEMO. It is the only part that calls DEMO.
+
+## The DEMO check
+
+`demo-drift.yml` runs `./gradlew demoSync` once a week: the core cases, at most 20 requests, one
+at a time, one run at a time, no retry. Each run ends in a verdict:
+
+| Verdict | Means | What follows |
+|---|---|---|
+| `match` | every answer is the fixture's | publishing may go on for these fixtures and this probe, for 8 days |
+| `drift` | an answer differs, or a signature does not verify | the issue labelled `sk-drift` is opened with the report, or the report is added to the open one. Publishing is closed |
+| `no-verdict` | DEMO was not reached: no answer, a 5xx, or the first request answered by something in front of it | nothing. No issue, no red run. The last `match` goes on ageing |
+| `broken` | the probe itself did not work: it threw, or left no result | the run is red. Publishing is closed until a run works again |
+
+The run is green for the first three: a DEMO that changed is not a defect of `main`, and it must
+not be read as one. It is red only when the probe itself broke.
+
+**When DEMO was not reached.** The first request of a run is the version line. If the answer to
+it is 403, 429, a redirect or an HTML page, something in front of DEMO answered (a filter, a
+rate limit, a maintenance page), and the run ends there without a verdict and without a second
+request. After the first answer of the service itself, every answer is compared with its
+fixture, a 403 included: one refused case is drift and opens the issue. The rule cannot hide a
+drift as a match. It can hide one as `no-verdict`, if DEMO itself begins to answer its version
+line that way, and then the last `match` ages and closes publishing on the ninth day.
+
+**The verdict is a file**, `verdict.json`: the verdict, the time, the commit, DEMO's version
+line, and two git trees of that commit: the fixtures (`src/test/resources/demo`) and the probe's
+own code (`src/test/groovy/ee/testgov/mobileidmock/demo`: the list of cases, the comparison, the
+reduction to placeholders). The run uploads it as the artifact `demo-verdict`. An artifact,
+because writing one needs no permission at all: the job that calls DEMO has a read-only token.
+Keeping the verdict on a branch would have given that job the right to write the repository.
+Reading it back needs `actions: read`. A second job, the only one with `issues: write`, runs
+the script that writes the issue.
+
+**Who can start it.** The schedule, and anyone who can write to the repository ("Run workflow",
+on `main`). Each start by hand is a person's decision, and nothing here limits how often it is
+taken: that is the limit of this control. What is held: the workflow runs only in this
+repository and only on `main`; `scripts/demo-drift.sh` refuses every attempt of a run but the
+first, so "Re-run jobs" calls nothing; and the probe refuses on a CI machine unless that script
+started it (`demo/DemoGuard`), so a build job that names the task calls nothing. A pull request
+could remove any of these. The review of the pull request is what holds that.
+
+**The gate** (`scripts/drift-gate.sh`) runs before anything is published. It reads the runs of
+`demo-drift.yml`, newest first, and counts only those on `main`, started by the schedule or by a
+person, whose commit is a commit of `main` (a run started on a tag called `main`, or from a pull
+request, counts for nothing). It passes when all six of these hold, the six in the
+script's header:
+
+1. there is a newest verdict: a run whose verdict is `no-verdict` is passed over, and the first
+   run that is anything else decides;
+2. that run ended well, on its first attempt, and left a verdict file that can be read, about
+   the commit it ran from. A run that failed or was cancelled, a re-run, a run without the
+   file, a file that cannot be read and a verdict `broken` are not passed over: the probe did
+   not work, and no older `match` counts until a run works again;
+3. that verdict is a `match`;
+4. it is at most 8 days old;
+5. it is about what the commit at hand has: the same tree of the fixtures and the same tree of
+   the probe's code;
+6. no `sk-drift` issue is open.
+
+The gate asks GitHub, git and the clock, and takes none of the six from its environment. Its
+tests give it made-up runs and verdicts through variables named `DRIFT_…`, which it reads only
+when called with `--test`; `scripts/publish.sh` calls it without, and a live call that finds
+such a variable set fails instead of passing.
+
+A gate that does not pass ends in one of two ways, and `scripts/publish.sh` treats them
+differently:
+
+| | Means | `candidate` (a push to `main`) | `release` (a tag) |
+|---|---|---|---|
+| **refused** | the gate worked and one of the six does not hold | green, and the summary says "Nothing was published: the DEMO gate refused" with the reason | red: a tag asked for a release there cannot be |
+| **failed** | the gate could not work: GitHub did not answer, no token, no `origin/main`, a test input in the environment | red | red |
+
+So a drift, a stale match or a probe that broke does not turn `main` red on every push: the
+commit is not at fault. Nothing is published either way.
+
+What follows from the rules: after a harvest nothing publishes until a run has proved the new
+fixtures, and after a change under `demo/` in the tests nothing publishes until a run has been
+made with the new code (a person can start one, or the next Tuesday does); a week without an
+answer from DEMO closes publishing on the ninth day; a schedule that GitHub has switched off in
+a quiet repository closes it too; a cancelled or re-run `demo-drift` run closes it until the
+next run.
+
+**One differing run is drift.** There is no "two runs in a row" rule. A second request to make
+sure would have to be sent at once, which is the retry DEMO is spared, or a week later, which
+only delays the news. A single differing run already takes the proof away, so it closes
+publishing either way; the only question is when people hear, and the answer is: at once. What
+tells a change of DEMO from one odd answer is the person who reads the report.
+
+### When DEMO drifts
+
+1. Read the report in the `sk-drift` issue: which case, which difference.
+2. One odd answer? Start `demo-drift` by hand (Actions, "Run workflow", on `main`). If it
+   matches, it says so in the issue. Close the issue: publishing opens again.
+3. DEMO changed? Harvest (`./gradlew demoSync -Pmode=harvest`, a person's command), change the
+   mock until the build passes with the new fixtures, merge, start `demo-drift` by hand to
+   prove them, close the issue.
+
+The issue is never closed by a workflow.
+
+## What a candidate is, step by step
+
+`candidate` runs `scripts/publish.sh candidate` after `ci` and `e2e` of the same run passed. A
+step that fails ends the job, and what stands behind it has not happened:
+
+1. the switch, the event (this repository, a push, first attempt, `main`), the DEMO gate;
+2. the tag `sha-<commit>` and the chart `x.y.z-dev.…` must not exist yet;
+3. the image is built once, for linux/amd64 and linux/arm64, and pushed **by digest, without a
+   tag**;
+4. each of the two platforms of that digest is scanned;
+5. the chart `x.y.z-dev.…` is packaged with that digest as its default image, and that file is
+   installed on kind by `scripts/e2e.sh`. The node pulls the digest from the registry, with the
+   job's own login, so that the install does not depend on whether the package is public yet.
+   **Gradle does not run in this step**, nor anywhere else in this job outside the image's
+   build container: the job holds the token that writes the packages, and Gradle would run its
+   wrapper's jar, every plugin and every test dependency beside it. The one part of
+   `scripts/e2e.sh` that needs Gradle, the comparison of a PKI leaf's profile with DEMO's, is
+   left out when the script is given a package: it reads the PKI and the fixtures, not the
+   chart or the image, and the `e2e` job of the same run, whose token only reads, has made it
+   for this commit;
+6. the same file is pushed as the chart;
+7. image and chart are fetched **without a login**. Both are tried before either fails the job,
+   so one failed run names every package that is still private;
+8. **last**, the digest gets the tag `sha-<commit>`.
+
+The tag is what says "this commit has a candidate", and it is written only when everything
+before it passed. A job that fails on the way can leave an untagged digest in the registry, and
+after step 6 a chart `x.y.z-dev.…`: neither is a candidate, nothing points a consumer at them,
+and `release` does not take them.
+
+## What green entitles you to
+
+For a commit of `main`, green means the run of `publish.yml` for that commit is green, the job
+`candidate` included, **and its summary says "Published a candidate"**. Then:
+
+- `ghcr.io/test-government/mobile-id-mock:sha-<7 digits of the commit>` exists, for linux/amd64
+  and linux/arm64, and the run's summary names its digest;
+- chart `x.y.z-dev.<time>.g<commit>` exists at
+  `oci://ghcr.io/test-government/charts/mobile-id-mock`, and its default image is that digest;
+- both can be pulled without a login;
+- that commit passed `ci` and `e2e`; the pushed digest itself was installed on kind, from the
+  chart file that was then pushed; neither platform of the image had a High or Critical finding
+  with a fix on that day; and DEMO matched the fixtures of that commit, compared by the probe of
+  that commit, within the last 8 days.
+
+**That is what it is safe to roll out**: `helm upgrade --install … --version <that chart
+version>`, or the image by its digest. Roll it out between test runs: the mock runs as one pod
+and a rollout ends every open session (the chart's README, "One pod").
+
+**A green run whose summary says "Nothing was published"** has published nothing: publishing is
+closed by the switch, or the DEMO gate refused. Green then means that the checks passed, no
+more, and the commit has no candidate.
+
+What green does not say: that the mock is right where no fixture holds DEMO's answer (README,
+"Known differences" and "Known gaps"); that the linux/arm64 image starts (only amd64 is run);
+that the image is signed (it is not); that DEMO has not changed since the last check.
+
+## How publishing is tied to the checks
+
+A required check guards a merge, not a push. What guards the push:
+
+- `candidate` has `needs: [ci, e2e]`. Those are jobs of the same run, so of the same commit:
+  the job cannot start unless both passed for exactly what it publishes.
+- It runs only in this repository, only for a push and only on the first attempt of a run. A
+  re-run publishes nothing; the workflow cannot be started by hand.
+- `release` builds nothing. It takes the digest under `sha-<commit>` of the tagged commit,
+  which is written last by a `candidate` that passed, and it requires the chart `x.y.z-dev.…`
+  of that commit to exist and to run that digest. Without both it refuses.
+- The gate runs before the registry is logged in to.
+- A tag or a chart version that exists is never written again. "Exists" is asked strictly: only
+  the registry's answer "there is no such manifest" counts as absent. A registry that does not
+  answer, or answers anything else, ends the job.
+
+Tokens: the jobs that run the gate have `contents: read`. `candidate` adds `packages: write`,
+`actions: read`, `issues: read`; `release` also `contents: write`, for the draft release. No
+secret is configured anywhere: every job uses the token GitHub gives the run.
+`scripts/publish.sh` takes that token out of its environment as its first act and hands it only
+to the DEMO gate, to the two registry logins and the kind node's pull secret, and to
+`gh release create`: the build, the scan, helm, crane and kind do not inherit it. They can still
+read the registry login the job made, which is what they push and pull with.
+
+Caches: the jobs written here, which are the two that publish and the two of the DEMO check,
+restore none, neither the Nix store nor the devbox CLI. A cache of the repository is written by
+other jobs, among them the gate's own, which runs whatever was merged; a job that publishes,
+asks DEMO or writes the issue installs its tools afresh. The gate's jobs (`ci`, `e2e`) are the
+organisation's shared job and do use the cache; their token only reads.
+
+**What these controls do not hold.** An account that can write to the repository can push a
+branch with a workflow of its own that asks for `packages: write`, and publish from it whatever
+it likes under this repository's packages, past every script here. The same account can start
+the DEMO check. Nothing in this repository can prevent either: what holds is who has write
+access, and that a file under `.github/workflows/` reaches `main` only through a reviewed pull
+request. The gate's own protection against a made-up verdict (only runs of `main`, by commit)
+is against a mistake and against a pull request from a fork, not against such an account.
+
+## A dependency update from pull request to release
+
+Renovate (`renovate.json`) opens a pull request for an update a week after it was released
+(security updates at once; SK's client at once).
+
+1. **The pull request** runs `ci` and `e2e`: the update is compiled, driven by SK's client,
+   compared with DEMO's answers, built into an image, scanned, installed on kind, upgraded and
+   rolled back.
+2. **Merge.** A person merges, in every lane: automerge is off. The label `automerge-lane`
+   marks the pull requests GitHub is meant to merge by itself once
+   [that is switched on](#switching-automerge-on).
+3. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
+   candidate: an image by digest and a chart that runs it. Somebody who follows `main` can roll
+   it out.
+4. **A release** is an owner's decision: [releasing.md](releasing.md).
+
+| Lane | What | Who merges |
+|---|---|---|
+| `automerge-lane` (a label) | a new digest of a pinned base image; patch updates of libraries, of the Gradle wrapper and of the Dockerfile's base images; minors of test libraries, Gradle plugins and the Gradle wrapper | a person today; GitHub on green once automerge is on |
+| review | minors of runtime libraries and base images; actions; lock file maintenance (`devbox.lock`); the test PKI; the devbox CLI of the workflows; the BuildKit image of `scripts/publish.sh`, a new digest included | a person |
+| `major` | any major update | a person |
+| `sk-client` | `ee.sk.mid:mid-rest-java-client` | a person, after reading what SK changed |
+
+Red anywhere: the pull request stays open and the dependency dashboard (an issue Renovate keeps)
+shows it. Nothing is published.
+
+Two things Renovate does not touch. The organisation's shared job is called at `@main` and is
+not pinned, by the organisation's decision: a rule in `renovate.json` keeps the pinning preset
+from proposing a commit for it. The node image of the `e2e` cluster is not managed: it belongs
+to the kind release in `devbox.lock`, so whoever raises kind takes the image that kind's
+release notes name, and `devbox run ci` fails until `e2e/kind-cluster.yaml` says the same
+version.
+
+Two things it proposes only half of, or that no check of the pull request tries. The devbox
+CLI that the publishing jobs and the DEMO check install is named in the workflows by version
+and by the SHA-256 of its binary (`devbox-version`, `sha256-checksum`): Renovate raises the
+version, and a person replaces the checksum in the same pull request, in both workflows (the
+binary is the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release). Until
+then those jobs fail when they install, and publish nothing. The BuildKit image of
+`scripts/publish.sh` is raised by version and digest; it builds only in `candidate`, so its
+pull request is green without having built anything with it.
+
+**What has to exist first**: Renovate's App installed on this repository, by an owner.
+
+**Known conflict.** A file under `.github/workflows/` is pushed by a person: the tokens agents
+work with cannot write there, and whether Renovate's App can is the organisation's open
+decision. `renovate.json` therefore keeps every action update out of the automerge lane. If the
+App cannot write workflows, it cannot even open those pull requests, and a person applies what
+the dependency dashboard lists. Four actions are pinned here; the organisation's shared job
+pins its own.
+
+### Switching automerge on
+
+Automerge is off: no rule in `renovate.json` sets `automerge`, and `devbox run ci` fails if one
+does. With GitHub's auto-merge and no required check, a pull request merges the moment it is
+opened, tested or not; so the order matters.
+
+First, in the organisation's repository `Test-Government/.github`, by pull request and an
+owner's `tofu apply`, not by clicks (a setting changed in the UI is reverted by the next apply):
+
+1. `ci / ci` and `e2e / ci` have each reported on a pull request of this repository. Then, in
+   `tofu/github/variables.tf`, this repository's entry becomes
+   `mobile-id-mock = { required_checks = ["ci / ci", "e2e / ci"] }`. A check that is required
+   before it has ever reported leaves every pull request unmergeable.
+2. The repository allows auto-merge: `allow_auto_merge = true` on this repository in the same
+   tofu. The repository's resource does not set it today.
+3. No approving review is required (`required_approvals` stays 0), or nothing merges by itself.
+4. `CONTRIBUTING.md` there says that changes are merged by an organisation owner. It gets the
+   sentence that GitHub merges Renovate's pull requests of the automerge lane once the required
+   checks are green.
+
+Then, in one pull request here:
+
+1. `renovate.json`: `"automerge": true` in each rule that carries the label `automerge-lane`,
+   and nowhere else. Nothing more is needed: Renovate's defaults are GitHub's own auto-merge
+   (`platformAutomerge`) on the pull request (`automergeType: pr`), which waits for the
+   required checks.
+2. `scripts/ci.sh`: the `jq` line that refuses `automerge: true` is replaced by one that allows
+   it only together with that label.
+3. This page and the table above say who merges.
+
+## What stays manual, and why
+
+| What | Why |
+|---|---|
+| Merging | automerge is off; and once it is on, a person still reads a runtime minor, a major, SK's client |
+| The release: the version commit, the tag, the words of the release notes, publishing the draft | a release is a decision; tags are owners' |
+| Pushing anything under `.github/workflows/` | whoever can write a workflow can ask for a token that publishes |
+| Required checks, auto-merge | the organisation's tofu, applied by an owner ([above](#switching-automerge-on)) |
+| Installing Renovate's App | an owner's |
+| Making the two packages public after the first push | a new package on ghcr.io may come out private. The first `candidate` then pushes both, fails with a message that names each private package, and writes no tag; an owner makes them public (the package's settings), and the next push publishes |
+| Reading an `sk-drift` issue, the harvest, closing the issue | whether DEMO changed is a judgement |
+| Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
+| Opening publishing (`OK_FLOW`) | it needs a test PKI that can issue Mobile-ID certificates |
+| Repairing a failed publish | a re-run publishes nothing by rule: a new commit, or the next version's tag |
+| Raising the test PKI image | its tags cannot be ordered by a tool |
+| Raising kind and its node image | the two change together, by a person, in one pull request |
+| The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
+
+## Publishing is closed
+
+`OK_FLOW=0` in `scripts/ok-flow.sh`. "The mock is never wrong" has three thirds: API, signing,
+certificates. The test PKI cannot issue Mobile-ID certificates, so the certificate third cannot
+be shown on a cluster, and nothing is published without it: `candidate` ends green having
+published nothing, and a tag fails. The README says what has to become true
+("Publishing is closed"). The switch is one line in one file, changed by a pull request whose
+own `e2e` run then has to pass with the `OK` flows on.
+
+## What is not in the pipeline
+
+- **No signature, no SBOM, no provenance attestation.** A consumer pins a digest from the
+  release notes and has only GitHub's word for where it came from.
+- **No static analysis of the Java code** beyond the compiler's warnings.
+- **No scan on a schedule**: a finding published after a release is seen at the next build.
+- **No rollout that loses no request**: the mock cannot (one pod, sessions in memory).
+- **The published bytes are not the bytes of the `e2e` check.** `e2e` builds its own image from
+  the same commit, for one platform; `candidate` builds once more, for two, and then installs
+  what it pushed on kind. Only the release reuses bytes: a release is its candidate.
+- **The `e2e` check of a pull request scans one platform**, the runner's. Both are scanned when
+  a candidate is published and again when it is released.
+
+## What this pipeline has not done even once
+
+Everything that is not a check of a pull request. None of the following has happened, and
+each first time may fail for a reason nobody has seen. In the order in which it will first
+happen:
+
+- In `devbox run e2e`: the `OK` flows and the checks of the certificate, which are switched
+  off. The mock's graceful stop in a pod.
+- The checks `ci / ci` and `e2e / ci` being required: not yet set.
+- Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
+- In the jobs written here: devbox installed by version and checksum, without a cache. Whether
+  the binary the action installs is the one in the release's archive, whose checksum the
+  workflows carry, shows on the first such run; if it is not, the job fails there.
+- `demo-drift.yml`: a scheduled run, DEMO answering a GitHub runner at all (and what its first
+  answer looks like when it does not), a verdict uploaded, also from a run that broke, the
+  `sk-drift` issue opened, commented, the label created.
+- `scripts/drift-gate.sh` reading runs and artifacts through `gh` with the workflow's token:
+  the fields of `gh run list`, a download, the commit of a run compared with `origin/main`.
+- `publish.yml` with the switch open: `candidate` waiting for `ci` and `e2e`; what ghcr.io
+  answers when asked for a tag of a package that does not exist yet (anything but "no such
+  manifest" stops the job, by design); a builder started from the pinned BuildKit image; a multi-platform build pushed by digest without a tag;
+  Grype scanning each platform from the registry; a kind node pulling the digest with the job's
+  login; the packaged chart installed, then pushed as an OCI artifact; the check without a
+  login, for a package that came out private and for a public one; the tag written last; a
+  second attempt publishing nothing; a refused gate ending green.
+- A release: a tag, the candidate's chart fetched and compared, the digest tagged again without
+  a build, chart `x.y.z`, the draft release.
+- `openssl` from `devbox.json` in the `OK` flows of `e2e`.
+
+What has run: `devbox run ci` with every step named above, in a container without Docker and
+as the check `ci / ci`, and with it the stop of the mock on a signal sent to the jar; and
+`devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows switched off:
+an image built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node
+image, the namespace refusing a privileged pod, the chart installed, `helm test`, the failure
+accounts, request validation, upgrade, rollback, the PKI stopped.

@@ -1,6 +1,6 @@
 # 0002 A fixture holds the raw answer with placeholders, certificate profiles and signature facts
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 

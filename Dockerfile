@@ -24,4 +24,7 @@ ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
 USER 65532:65532
 WORKDIR /tmp
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/mobile-id-mock.jar"]
+# The JVM is process 1 and gets the stop signal itself: the mock then finishes its open requests
+# (STOP_TIMEOUT_MS). It ends on an OutOfMemoryError and does not limp on. That flag is here and
+# not in JAVA_TOOL_OPTIONS, so that setting the variable does not drop it.
+ENTRYPOINT ["java", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/mobile-id-mock.jar"]

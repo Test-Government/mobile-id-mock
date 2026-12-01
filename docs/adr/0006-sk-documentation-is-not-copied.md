@@ -1,6 +1,6 @@
 # 0006 SK's documentation is cited from a pinned reading copy, not copied into the repository
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 

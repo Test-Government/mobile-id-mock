@@ -1,0 +1,155 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to exist on GitHub first.",
+    "Every update is a pull request that runs ci and e2e. A lane is a label: 'automerge-lane' marks what GitHub is meant to merge by itself once both checks are green, everything else a person merges.",
+    "Automerge is OFF: no rule sets it, so a person merges in both lanes today. docs/pipeline.md, 'Switching automerge on', says what has to be true first and what to change here.",
+    "Rules further down win over rules further up."
+  ],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
+  ],
+  "timezone": "Europe/Tallinn",
+  "minimumReleaseAge": "7 days",
+  "separateMinorPatch": true,
+  "automerge": false,
+  "rebaseWhen": "behind-base-branch",
+  "prHourlyLimit": 2,
+  "prConcurrentLimit": 4,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "build",
+  "semanticCommitScope": null,
+  "labels": ["dependencies"],
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "kubernetes": {
+    "managerFilePatterns": ["/^e2e/test-pki\\.yaml$/"]
+  },
+  "customManagers": [
+    {
+      "description": "The devbox CLI that the workflows' own jobs install (devbox-version of devbox-install-action). Only the version: the sha256-checksum beside it is not something Renovate can look up.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["devbox-version: (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "jetify-com/devbox",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "The BuildKit image that builds what is published (scripts/publish.sh), by version and digest.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/publish\\.sh$/"],
+      "matchStrings": ["buildkit=(?<depName>[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge lane: a new digest of a pinned tag, and the first pinning of a reference.",
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "labels": ["dependencies", "automerge-lane"]
+    },
+    {
+      "description": "Automerge lane: patch updates of libraries, of the Gradle wrapper and of the base images in the Dockerfile.",
+      "matchManagers": ["gradle", "gradle-wrapper", "dockerfile"],
+      "matchUpdateTypes": ["patch"],
+      "labels": ["dependencies", "automerge-lane"]
+    },
+    {
+      "description": "Automerge lane: minor updates of what only builds and tests: the test libraries by name (the Gradle manager does not tell a test dependency from a runtime one), Gradle plugins, the Gradle wrapper.",
+      "matchPackageNames": [
+        "org.spockframework:spock-core",
+        "org.apache.groovy:groovy",
+        "io.rest-assured:rest-assured",
+        "commons-codec:commons-codec",
+        "org.bouncycastle:bcpkix-jdk18on"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "labels": ["dependencies", "automerge-lane"]
+    },
+    {
+      "matchManagers": ["gradle"],
+      "matchDepTypes": ["plugin"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "labels": ["dependencies", "automerge-lane"]
+    },
+    {
+      "matchManagers": ["gradle-wrapper"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "labels": ["dependencies", "automerge-lane"]
+    },
+    {
+      "description": "Spock is built for one Groovy line and says which in its version (2.4-groovy-5.0): only versions for the Groovy line in build.gradle.kts are proposed. Groovy's next major and the Spock built for it are raised together, by a person, who changes this pattern in the same pull request.",
+      "matchPackageNames": ["org.spockframework:spock-core"],
+      "allowedVersions": "/-groovy-5\\.0$/"
+    },
+    {
+      "description": "Off: version updates of the tools in devbox.json. Each is asked for as @latest and devbox.lock holds the version in use; the lock file maintenance pull request raises them, in the review lane. Without this rule a pull request per tool would replace 'latest' with a version number.",
+      "matchManagers": ["devbox"],
+      "enabled": false
+    },
+    {
+      "description": "Review lane: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
+      "matchPackageNames": [
+        "io.javalin:javalin",
+        "io.javalin.community.openapi:javalin-openapi-plugin",
+        "io.javalin.community.openapi:javalin-swagger-plugin",
+        "io.javalin.community.openapi:openapi-annotation-processor"
+      ],
+      "groupName": "javalin"
+    },
+    {
+      "description": "Review lane: actions. A file under .github/workflows is pushed by a person, so nothing there is in the automerge lane, a digest included.",
+      "matchManagers": ["github-actions"],
+      "labels": ["dependencies"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "description": "Not pinned: the organisation's shared job is called at @main, by the organisation's decision (.github/zizmor.yml says the same to zizmor). Without this rule helpers:pinGitHubActionDigests would propose a commit for it. The github-actions manager names a called workflow by owner/repository, here Test-Government/.github, and leaves the path out of the name.",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["/^Test-Government\\//i"],
+      "pinDigests": false
+    },
+    {
+      "description": "Review lane: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
+      "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
+      "labels": ["dependencies"],
+      "addLabels": ["test-pki"]
+    },
+    {
+      "description": "Review lane: the devbox CLI of the workflows' own jobs. The pull request changes devbox-version only, in files a person pushes, and the jobs fail until the checksum is changed with it.",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["jetify-com/devbox"],
+      "labels": ["dependencies"],
+      "semanticCommitType": "ci",
+      "prBodyNotes": [
+        "`sha256-checksum` beside every `devbox-version` has to change in this pull request, by hand, in each workflow: it is the SHA-256 of the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release. `devbox run ci` holds the workflows to one version and one checksum; only a job that installs devbox shows whether the checksum is that version's."
+      ]
+    },
+    {
+      "description": "Review lane: BuildKit, a new digest of its tag included. No check of a pull request builds with it: only the publishing job does.",
+      "matchPackageNames": ["moby/buildkit"],
+      "labels": ["dependencies"]
+    },
+    {
+      "description": "Review lane: a major update is labelled and is never in the automerge lane.",
+      "matchUpdateTypes": ["major"],
+      "labels": ["dependencies"],
+      "addLabels": ["major"]
+    },
+    {
+      "description": "Review lane: SK's client, in a group of its own, never in the automerge lane, and it does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
+      "matchPackageNames": ["ee.sk.mid:mid-rest-java-client"],
+      "labels": ["dependencies"],
+      "groupName": "sk-client",
+      "addLabels": ["sk-client"],
+      "separateMinorPatch": false,
+      "minimumReleaseAge": null
+    }
+  ]
+}

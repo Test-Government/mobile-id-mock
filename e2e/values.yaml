@@ -1,11 +1,7 @@
 # The values scripts/e2e.sh installs the chart with on its kind cluster. They belong to that
-# cluster and to nothing else, which is why they are not in the chart's directory.
+# cluster and to nothing else, which is why they are not in the chart's directory. The image is
+# not among them: the script names the one it built, or leaves a packaged chart its own.
 fullnameOverride: mobile-id-mock
-image:
-  # Built by the script from the Dockerfile and loaded into the node: never pulled.
-  repository: mobile-id-mock
-  tag: e2e
-  pullPolicy: Never
 pki:
   baseUrl: http://eid-test-pki.pki.svc:8082
   # A stopped PKI is one of the cases: the mock has to give up on it soon.

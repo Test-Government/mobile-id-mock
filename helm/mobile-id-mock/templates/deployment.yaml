@@ -37,7 +37,7 @@ spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ include "mobile-id-mock.terminationGracePeriodSeconds" . }}
       securityContext:
         {{- include "mobile-id-mock.podSecurityContext" . | nindent 8 }}
       containers:

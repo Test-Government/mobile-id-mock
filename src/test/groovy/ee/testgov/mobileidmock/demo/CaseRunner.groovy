@@ -12,13 +12,32 @@ import java.time.Duration
  * fixture: the request as the case wrote it, the answer's status, headers and raw body reduced to
  * placeholders ({@link Template}), and the facts about the certificate and the signature that the
  * placeholders stand for. It refuses to send more than its request budget and pauses between requests:
- * SK's DEMO is shared and is never to be loaded.
+ * SK's DEMO is shared and is never to be loaded. A run ends without a verdict ({@link Unavailable}) when
+ * the service does not answer, answers 5xx, or the first request is answered by something in front of it.
  */
 class CaseRunner {
 
-    /** The service did not answer, or answered 5xx: nothing can be said about drift from this run. */
+    /**
+     * The service did not answer, answered 5xx, or was not reached: nothing can be said about drift
+     * from this run.
+     */
     static class Unavailable extends RuntimeException {
         Unavailable(String message, Throwable cause = null) { super(message, cause) }
+    }
+
+    /**
+     * Whether an answer to the first request of a run comes from something in front of the service (a
+     * filter, a rate limit, a login or maintenance page) and not from the service: 403, 429, a
+     * redirect, or an HTML page. No fixture holds such an answer, and the first request of a run is
+     * the version line, which needs no relying party and sends nothing.
+     *
+     * Only the first request is judged this way. Once the service itself has answered, every later
+     * answer is compared with its fixture, a 403 included: a rule that set such answers aside all
+     * through a run would also set aside a service that began to answer them, which is drift.
+     */
+    static boolean notTheService(int status, String contentType) {
+        status == 403 || status == 429 || (status >= 300 && status < 400) ||
+                (contentType ?: "").toLowerCase(Locale.ROOT).startsWith("text/html")
     }
 
     final String baseUrl
@@ -110,6 +129,11 @@ class CaseRunner {
         lastElapsedMs = (System.nanoTime() - started).intdiv(1_000_000)
         if (response.statusCode() >= 500) {
             throw new Unavailable("${step.method} ${step.path}: HTTP ${response.statusCode()}")
+        }
+        String contentType = response.headers().firstValue("Content-Type").orElse(null)
+        if (used == 1 && notTheService(response.statusCode(), contentType)) {
+            throw new Unavailable("${step.method} ${step.path}: HTTP ${response.statusCode()} (${contentType ?: 'no content type'}) " +
+                    "to the first request: something in front of the service answered, not the service")
         }
         response
     }

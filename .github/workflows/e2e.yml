@@ -2,14 +2,15 @@
 # (devbox.json, scripts/e2e.sh), which builds the image and installs the chart on a kind cluster
 # on the runner. A check is added in that script, not here. The check it reports is "e2e / ci".
 #
-# No path filter: a required check must report on every pull request, or the pull request can
-# never merge.
+# On pull requests only. On main the same job runs in publish.yml, where publishing waits for it:
+# two workflows would run it twice for every push.
+#
+# No path filter: the check is meant to be required, and a required check must report on every
+# pull request, or the pull request can never merge.
 name: e2e
 
 on:
   pull_request:
-  push:
-    branches: [main, master]
 
 permissions:
   contents: read

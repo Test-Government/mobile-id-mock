@@ -1,0 +1,114 @@
+# What happens on main and on a release tag: the gate once more, and then publishing.
+# docs/pipeline.md tells it in words; the steps are scripts/publish.sh.
+#
+#   push to main   ci, e2e  ->  candidate: the image by digest, installed on kind from the chart
+#                  x.y.z-dev.… that runs it, that chart pushed, and last the tag sha-<commit>
+#   tag v*         release: the candidate's digest gets the tag vx.y.z (no build), chart x.y.z,
+#                  a draft GitHub release
+#
+# Publishing is CLOSED today: scripts/publish.sh publishes nothing while OK_FLOW in
+# scripts/ok-flow.sh is 0 (README, "Publishing is closed").
+#
+# The organisation's rules for a workflow that publishes, and where they are kept:
+# - only a push, only the first attempt of a run: the `if` of the two publishing jobs, and once
+#   more in the script. A re-run publishes nothing; a failed publish is repaired by a new commit;
+# - not startable by hand: there is no workflow_dispatch here;
+# - `candidate` cannot start unless `ci` and `e2e` of THIS run, so of this commit, passed:
+#   `needs`. A required check guards a merge, not a push; this guards the push;
+# - the jobs that run the branch's own gate have a read-only token; only the publishing jobs
+#   can write packages, and they run on main or on a tag of main, never on a branch.
+#
+# The publishing jobs install devbox by version and by the checksum of its binary, not "latest".
+# Renovate proposes a new version (renovate.json); the checksum beside it is replaced by a person
+# in the same pull request, here and in demo-drift.yml: scripts/publish-test.sh holds the four
+# uses to one version and one checksum.
+#
+# Only in Test-Government/mobile-id-mock: a fork has this file too, and a push to its main must
+# neither run the gate here nor try to publish. Every job's condition says so, and the script
+# checks it again.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  ci:
+    if: github.repository == 'Test-Government/mobile-id-mock' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: Test-Government/.github/.github/workflows/ci.yml@main
+
+  e2e:
+    if: github.repository == 'Test-Government/mobile-id-mock' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: Test-Government/.github/.github/workflows/ci.yml@main
+    with:
+      script: e2e
+
+  candidate:
+    needs: [ci, e2e]
+    if: >-
+      github.repository == 'Test-Government/mobile-id-mock' && github.event_name == 'push'
+      && github.run_attempt == 1 && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write # push the image and the chart to ghcr.io
+      actions: read # the verdicts of the DEMO check are artifacts of its runs
+      issues: read # an open sk-drift issue closes the gate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the tags, to see what is released; main's history, for the DEMO gate
+
+      # No cache, neither of the Nix store (enable-cache) nor of the devbox CLI (refresh-cli):
+      # what this job installs goes into what it publishes, and a cache of this repository is
+      # written by jobs that run a pull request's code.
+      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          enable-cache: false
+          refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
+
+      - name: publish the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: devbox run -- sh scripts/publish.sh candidate
+
+  release:
+    if: >-
+      github.repository == 'Test-Government/mobile-id-mock' && github.event_name == 'push'
+      && github.run_attempt == 1 && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the draft release
+      packages: write # tag the image, push the chart
+      actions: read # the verdicts of the DEMO check
+      issues: read # an open sk-drift issue closes the gate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main, to see that the tag is on it, and for the DEMO gate
+
+      # No cache, as in `candidate`.
+      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          enable-cache: false
+          refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
+
+      - name: release the candidate of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: devbox run -- sh scripts/publish.sh release

@@ -25,6 +25,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -50,6 +52,8 @@ public final class SessionService {
     private final OutcomeEngine outcome;
     private final CertificateProvider certificates;
     private final Signer signer;
+    /** Open once the mock is stopping and the time for open requests is up: no poll waits after that. */
+    private final CountDownLatch pollsReleased = new CountDownLatch(1);
 
     public SessionService(SessionStore store, MockConfig config, OutcomeEngine outcome,
                           CertificateProvider certificates, Signer signer) {
@@ -117,6 +121,7 @@ public final class SessionService {
      * Waits until the session is complete or {@code timeoutMs} has passed, whichever is first. The
      * moment of completion is known when the session is created, so the wait is a sleep until
      * that moment on a virtual thread: no polling, and an answer at the moment the session completes.
+     * {@link #releasePolls()} ends the wait early; the answer is then the state at that moment.
      *
      * @return the status view, or {@code null} if no session of this type has the id (caller returns 404)
      */
@@ -132,7 +137,9 @@ public final class SessionService {
             // would answer RUNNING for a session that completes in that same instant.
             for (Duration left = Duration.between(Instant.now(), until); left.isPositive();
                  left = Duration.between(Instant.now(), until)) {
-                Thread.sleep(left);
+                if (pollsReleased.await(left.toNanos(), TimeUnit.NANOSECONDS)) {
+                    break;
+                }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -140,6 +147,15 @@ public final class SessionService {
         return session.isComplete(Instant.now())
                 ? SessionStatusView.complete(session, Trace.time(), Trace.id())
                 : SessionStatusView.running(Trace.time(), Trace.id());
+    }
+
+    /**
+     * Ends the wait of every open status poll, and of every later one: each answers at once with the
+     * state its session is in, {@code RUNNING} unless it has completed. For the stop of the mock, when
+     * the time for open requests is up ({@code GracefulStop}).
+     */
+    public void releasePolls() {
+        pollsReleased.countDown();
     }
 
     private CertAndKey leaf(OutcomeEngine.Resolution resolution, LeafType type) {

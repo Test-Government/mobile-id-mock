@@ -15,9 +15,12 @@ Licence: MIT, the licence of the repository this chart is part of.
   does not deploy that PKI. Run it first and give the chart the address of its management API
   (port 8082) as `pki.baseUrl`. The value is required and has no default: the chart cannot know
   the Service's name, and a wrong guess would show only when the first `OK` flow answers 500.
-- **An image.** The default is `ghcr.io/test-government/mobile-id-mock:v<appVersion>`. No image
-  is published yet, and a chart of a version that ends in `-SNAPSHOT` never has one: name an
-  image of your own with `image.repository`, `image.tag` and, better, `image.digest`.
+- **An image.** A chart pulled from the registry runs the image it was published with, by
+  digest. A chart from a checkout defaults to
+  `ghcr.io/test-government/mobile-id-mock:v<appVersion>`, and a version that ends in `-SNAPSHOT`
+  never has an image: name one with `image.repository`, `image.tag` and, better,
+  `image.digest`. No image and no chart is published yet (the repository's README, "Publishing
+  is closed").
 - **A PKI that issues Mobile-ID certificates** for an `OK` flow. The repository's README says
   under "Run with the test PKI" what works without one.
 
@@ -39,7 +42,7 @@ The mock is configured by environment variables, and so is the chart:
 | Values | Variables | |
 |---|---|---|
 | `pki.baseUrl`, `pki.ca`, `pki.timeoutMs` | `PKI_BASE_URL`, `PKI_CA`, `PKI_TIMEOUT_MS` | the connection to the test PKI |
-| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES` | under the variable's own name, typed by the schema |
+| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`, `STOP_TIMEOUT_MS` | under the variable's own name, typed by the schema |
 | `extraEnv` | any other | Kubernetes `env` entries, as written |
 | none | `PORT` | fixed at 8080 inside the pod; `service.port` is the port others call |
 
@@ -71,14 +74,27 @@ The mock keeps its sessions in the memory of the process. This decides three thi
   without a lost request needs sessions kept outside the pod, which the mock does not have.
   Roll the mock between test runs, not during one.
 
-The mock does not wait for open status polls when it is stopped, so
-`terminationGracePeriodSeconds` is the cluster's usual 30 seconds and not the length of the
-longest poll.
-
 The mock also keeps each certificate for as long as it runs, and the PKI forgets the
 certificates it issued when it restarts. **Restart the mock after the PKI**
 (`kubectl rollout restart deployment/<name>`), or it serves certificates the PKI's OCSP
 responder does not know.
+
+## Stopping
+
+When the pod is told to stop, the mock stops listening, answers a request that still arrives on
+an open connection with 503, and lets its open requests finish. A status poll is answered when its session completes, as always. After `config.STOP_TIMEOUT_MS`
+(20 seconds) every poll that still waits is answered `RUNNING`, the answer of a poll whose
+`timeoutMs` ran out, and the mock ends. The sessions end with it: a caller that polls again
+gets 503 or finds nobody, and after the next pod is ready an unknown session.
+
+- `terminationGracePeriodSeconds` (30) has to be the stop timeout in seconds and 5 more: 2 for
+  the last answers to be written and the rest for the JVM to end. The chart refuses to render a
+  shorter one, because the kubelet would kill the mock in the middle of an answer.
+- A poll can wait for up to 120 seconds (`timeoutMs`), but only for a session that takes that
+  long: raise both values when `config.COMPLETION_DELAY_MS` is raised beyond the stop timeout
+  and open polls are to end by themselves.
+- There is no pause before the stop (no `preStop` hook). A pause lets other pods take the
+  traffic over, and this chart runs one pod and stops it before the next starts.
 
 ## Security
 
@@ -100,6 +116,10 @@ so the heap is three quarters of the pod's memory limit, and of the node's memor
 no limit. On a shared cluster set `resources.limits.memory`; the install notes say so as long as
 it is missing. To size the heap differently, put `JAVA_TOOL_OPTIONS` into `extraEnv`.
 
+The image starts the JVM with `-XX:+ExitOnOutOfMemoryError`, on its command line and not in
+`JAVA_TOOL_OPTIONS`, so `extraEnv` cannot drop it: a mock that runs out of heap ends, and the
+kubelet starts the container again. Its sessions are lost, as with any restart.
+
 ## Behind a registry mirror
 
 Only the image's repository changes, and the `helm test` pod follows it:
@@ -116,11 +136,17 @@ image:
 
 - The chart has no version of its own: `version` and `appVersion` are the mock's version and
   change in the commit that changes the mock's. Chart `x.y.z` runs image `vx.y.z`.
-- Between releases the version ends in `-SNAPSHOT`. No image has such a tag: name the image.
+- Between releases the version in the repository ends in `-SNAPSHOT`. No image has such a tag:
+  name the image.
+- A build of `main` is published as chart `x.y.z-dev.<commit time>.g<commit>`, below `x.y.z` by
+  SemVer, with image `sha-<commit>` and its digest as the defaults. `helm` shows such versions
+  with `--devel` or an exact `--version`.
+- A published chart, release or not, has its image's digest as the default of `image.digest`.
 - The values are a contract. A key that is renamed or removed is named in the notes of the
   release that does it.
-- Nothing is published yet: neither the image nor the chart. The chart is installed from a
-  checkout of the repository.
+- Nothing is published yet, neither the image nor the chart: publishing is closed (the
+  repository's README, "Publishing is closed"). The chart is installed from a checkout of the
+  repository.
 
 ## Values
 
@@ -152,17 +178,20 @@ pod (`devbox run e2e`; it needs Docker).
 
 - **One pod, sessions in memory**: see [One pod](#one-pod). No rollout without lost requests,
   no PodDisruptionBudget, no autoscaling.
-- **No image and no chart are published.** `image.repository` and the tag scheme are those of
-  the planned release; until then every installation names its own image.
-- **Never installed on a cluster.** The gate renders, validates and unit-tests the chart;
-  `scripts/e2e.sh`, which installs it, has not run anywhere. In particular nothing has shown yet
-  that the image starts with a read-only root file system under an enforced "restricted"
-  namespace, or that the `helm test` pod passes.
+- **No image and no chart are published**, and the workflow that would publish them has not
+  run. `image.repository` and the tag scheme are those it uses; until then every installation
+  names its own image.
+- **Nothing is signed**: no signature, SBOM or provenance comes with the image or the chart.
+- **Installed on kind and nowhere else.** The gate renders, validates and unit-tests the chart;
+  `scripts/e2e.sh` installs it for every pull request, into an enforced "restricted" namespace
+  of a kind cluster, where the image starts with a read-only root file system and the
+  `helm test` pod passes. No other cluster has run it, and no `OK` flow has run on any.
 - **The `helm test` pod depends on `wget` in the mock's image**, which is there because the
   image's base has it, not because the mock needs it.
-- **No resource defaults**, see [Memory](#memory). The JVM is not told to exit on an
-  `OutOfMemoryError`; the liveness probe is what restarts a mock that stopped answering.
-- **No graceful stop**: a status poll that is open when the pod stops is cut.
+- **No resource defaults**, see [Memory](#memory).
+- **The stop was not watched on a cluster.** The mock's tests show that it finishes its open
+  requests when it is stopped ([Stopping](#stopping)); that the kubelet's signal reaches the JVM
+  in the pod has not been shown.
 - **No metrics**: the mock has no metrics endpoint, so the chart has no ServiceMonitor, rule or
   dashboard.
 - **No Ingress, NetworkPolicy, TLS, authentication or persistence.** The mock's only outgoing

@@ -15,7 +15,13 @@
     "kind":                                 "latest",
     "kubectl":                              "latest",
     "jq":                                   "latest",
-    "curl":                                 "latest"
+    "curl":                                 "latest",
+    "openssl":                              "latest",
+    "zizmor":                               "latest",
+    "renovate":                             "latest",
+    "grype":                                "latest",
+    "crane":                                "latest",
+    "gh":                                   "latest"
   },
   "shell": {
     "scripts": {

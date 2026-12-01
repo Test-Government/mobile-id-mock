@@ -2,14 +2,15 @@
 # (devbox.json, scripts/ci.sh) and nothing else. A check is added there, not here.
 # From Test-Government/.github, templates/ci-caller.yml. The check it reports is "ci / ci".
 #
-# No path filter: a required check must report on every pull request, or the pull request can
-# never merge.
+# On pull requests only. On main the same job runs in publish.yml, where publishing waits for it:
+# two workflows would run it twice for every push.
+#
+# No path filter: the check is meant to be required, and a required check must report on every
+# pull request, or the pull request can never merge.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main, master]
 
 permissions:
   contents: read

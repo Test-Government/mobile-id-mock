@@ -1,6 +1,6 @@
 # 0004 Certificates come from ee-eid-test-pki at run time; the mock holds no key material
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 

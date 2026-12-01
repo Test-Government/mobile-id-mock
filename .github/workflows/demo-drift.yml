@@ -1,0 +1,98 @@
+# The scheduled comparison of SK's DEMO service with the fixtures, and the verdict the publishing
+# gate reads (scripts/drift-gate.sh). docs/pipeline.md, "The DEMO check".
+#
+# DEMO is shared with everyone who integrates Mobile-ID: one run a week, one at a time, at most
+# 20 requests, no retry. A person may start a run by hand (after a harvest, to prove the new
+# fixtures), on main only. Whoever can write to the repository can do that, as often as they
+# choose: that is the limit of what is held here, and each start is a person's decision.
+# "Re-run jobs" is not one: the script refuses every attempt of a run but the first.
+#
+# Only in Test-Government/mobile-id-mock: a fork has this file and its schedule too, and must not
+# call DEMO. The job's condition says so, and scripts/demo-drift.sh checks it again.
+#
+# The run is green for match, drift and no-verdict: a drift opens an issue and closes publishing,
+# it does not turn main red, and a DEMO that does not answer is no verdict at all. It is red only
+# when the probe itself broke, and then the verdict it leaves says `broken`, which closes
+# publishing until a run works again.
+name: demo-drift
+
+on:
+  schedule:
+    - cron: "17 4 * * 2" # Tuesdays 04:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+# Never two at once, and a waiting run is not cancelled by the next.
+concurrency:
+  group: demo-drift
+  cancel-in-progress: false
+
+jobs:
+  # Calls DEMO and writes the verdict. A read-only token: the verdict leaves as an artifact,
+  # which needs no permission to write and `actions: read` to read.
+  probe:
+    if: github.repository == 'Test-Government/mobile-id-mock' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No cache, neither of the Nix store nor of the devbox CLI: a cache of this repository is
+      # written by other jobs (the gate's, which runs a pull request's code once it is merged),
+      # and what this job installs is what asks DEMO and writes the verdict the gate trusts.
+      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          enable-cache: false
+          refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
+
+      - name: compare DEMO with the fixtures
+        run: devbox run -- sh scripts/demo-drift.sh
+
+      # Also after a probe that broke: its verdict says so, and the gate reads it. One name for
+      # every run, without the attempt: only a first attempt gets as far as writing a verdict,
+      # so a run has at most this one.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: demo-verdict
+          path: build/demo-drift/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Tells people: the one job that may write issues, and it runs nothing but the script that does.
+  report:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # the one sk-drift issue: open it, comment on it, create its label
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No cache here either: this job has the token that writes issues.
+      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          enable-cache: false
+          refresh-cli: true
+          devbox-version: 0.23.0
+          sha256-checksum: 2fd0e6ca5d54b14e6eca9ee25d5ab99288eb22de050e42c4dc2f4c27a5a85e1f # the devbox binary in devbox_0.23.0_linux_amd64.tar.gz
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo-verdict
+          path: build/demo-drift
+
+      - name: open or update the sk-drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: devbox run -- sh scripts/drift-issue.sh build/demo-drift

@@ -1,6 +1,6 @@
 # 0005 Where DEMO's answer is not known, the mock's choice is listed in the README
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 

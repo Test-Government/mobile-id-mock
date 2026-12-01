@@ -1,7 +1,8 @@
 # Decisions
 
-One file per decision, numbered. A record is not edited after it is accepted, except its status
-when a later one replaces it. Format: context, decision, consequences, and the evidence the
+One file per decision, numbered. A record is `proposed`, with the date it was written, until an
+owner has reviewed it; the owner sets it to `accepted`, with that date. A record is not edited
+after it is accepted, except its status when a later one replaces it. Format: context, decision, consequences, and the evidence the
 decision rests on. Write one when a choice would otherwise be argued again or quietly undone;
 anything smaller is a commit message.
 
@@ -18,10 +19,13 @@ Evidence is cited by name:
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-own-test-accounts.md) | The mock has its own test accounts, not DEMO's users | accepted 2026-11-27 |
-| [0002](0002-fixtures-hold-answers-not-users.md) | A fixture holds the raw answer with placeholders, certificate profiles and signature facts | accepted 2026-11-27 |
-| [0003](0003-no-framework-default-on-the-wire.md) | Nothing on the wire is a framework's default | accepted 2026-11-27 |
-| [0004](0004-certificates-from-the-test-pki.md) | Certificates come from ee-eid-test-pki at run time; the mock holds no key material | accepted 2026-11-27 |
-| [0005](0005-own-choices-are-listed.md) | Where DEMO's answer is not known, the mock's choice is listed in the README | accepted 2026-11-27 |
-| [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | accepted 2026-11-27 |
+| [0001](0001-own-test-accounts.md) | The mock has its own test accounts, not DEMO's users | proposed 2026-11-27 |
+| [0002](0002-fixtures-hold-answers-not-users.md) | A fixture holds the raw answer with placeholders, certificate profiles and signature facts | proposed 2026-11-27 |
+| [0003](0003-no-framework-default-on-the-wire.md) | Nothing on the wire is a framework's default | proposed 2026-11-27 |
+| [0004](0004-certificates-from-the-test-pki.md) | Certificates come from ee-eid-test-pki at run time; the mock holds no key material | proposed 2026-11-27 |
+| [0005](0005-own-choices-are-listed.md) | Where DEMO's answer is not known, the mock's choice is listed in the README | proposed 2026-11-27 |
+| [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | proposed 2026-11-27 |
 | [0007](0007-the-chart-follows-the-mock.md) | The chart runs one pod, asks for the PKI's address and names settings as the mock does | proposed 2026-11-27 |
+| [0008](0008-a-stopped-mock-finishes-its-open-requests.md) | A stopped mock finishes its open requests for a bounded time, and the chart's grace period covers it | proposed 2026-11-27 |
+| [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27 |
+| [0010](0010-a-fresh-match-with-demo-gates-publishing.md) | Nothing is published without a fresh match with DEMO, and one differing run is drift | proposed 2026-11-27 |

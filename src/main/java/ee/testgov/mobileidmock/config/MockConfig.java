@@ -14,7 +14,8 @@ public record MockConfig(
         String relyingPartyUuid,
         String relyingPartyName,
         Duration completionDelay,
-        Duration sessionTtl
+        Duration sessionTtl,
+        Duration stopTimeout
 ) {
 
     /** MID REST base path the mock serves under, matching the real DEMO service ({@code tsp.demo.sk.ee/mid-api}). */
@@ -23,6 +24,12 @@ public record MockConfig(
     /** DEMO relying party credentials (public, from the Mobile-ID documentation). */
     public static final String DEMO_RP_UUID = "00000000-0000-0000-0000-000000000000";
     public static final String DEMO_RP_NAME = "DEMO";
+
+    /**
+     * How long open requests get to finish after the stop signal, in milliseconds. The Helm chart's
+     * guard on {@code terminationGracePeriodSeconds} carries the same figure; scripts/chart.sh compares them.
+     */
+    public static final long DEFAULT_STOP_TIMEOUT_MS = 20_000;
 
     /** Defaults suitable for local/test use without any environment configuration. */
     public static MockConfig defaults() {
@@ -34,7 +41,8 @@ public record MockConfig(
                 DEMO_RP_UUID,
                 DEMO_RP_NAME,
                 Duration.ofSeconds(1),
-                Duration.ofMinutes(5)
+                Duration.ofMinutes(5),
+                Duration.ofMillis(DEFAULT_STOP_TIMEOUT_MS)
         );
     }
 
@@ -49,7 +57,8 @@ public record MockConfig(
                 value("RP_UUID", d.relyingPartyUuid()),
                 value("RP_NAME", d.relyingPartyName()),
                 Duration.ofMillis(longValue("COMPLETION_DELAY_MS", d.completionDelay().toMillis())),
-                Duration.ofMinutes(longValue("SESSION_TTL_MINUTES", d.sessionTtl().toMinutes()))
+                Duration.ofMinutes(longValue("SESSION_TTL_MINUTES", d.sessionTtl().toMinutes())),
+                Duration.ofMillis(longValue("STOP_TIMEOUT_MS", d.stopTimeout().toMillis()))
         );
     }
 

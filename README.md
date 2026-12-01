@@ -42,6 +42,7 @@ How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 ```bash
 devbox run ci                # the gate: the checks of scripts/ci.sh, ./gradlew build and the chart's among them
 devbox run e2e               # the cluster half (scripts/e2e.sh): needs Docker, see "On Kubernetes"
+                             # what runs when, and what is published: docs/pipeline.md
 ./gradlew build              # compile + test, and build/libs/mobile-id-mock-<version>-all.jar
 ./gradlew run                # serve on :8080
 curl localhost:8080/health   # {"status":"ok"}
@@ -51,6 +52,32 @@ java -jar build/libs/mobile-id-mock-*-all.jar
 The build needs a JDK 25. [Devbox](https://www.jetify.com/devbox) provides it and the gate's other
 tools from `devbox.json` (`devbox run ci`, or `devbox shell` and then the `./gradlew` lines above);
 with a JDK 25 of your own, `./gradlew` works without Devbox.
+
+### A first request
+
+A relying party starts a session and polls its status. With the mock on `:8080`, a signature for
+account 07, whose sessions end as `USER_CANCELLED` ([Accounts and outcomes](#accounts-and-outcomes)):
+
+```bash
+curl -s -X POST localhost:8080/mid-api/signature -H 'Content-Type: application/json' -d '{
+  "relyingPartyUUID": "00000000-0000-0000-0000-000000000000", "relyingPartyName": "DEMO",
+  "phoneNumber": "+37200900007", "nationalIdentityNumber": "30001010070",
+  "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "SHA256", "language": "ENG" }'
+# {"sessionID":"<id>"}
+curl -s 'localhost:8080/mid-api/signature/session/<id>?timeoutMs=10000'
+# {"state":"COMPLETE","result":"USER_CANCELLED","time":"…","traceId":"…"}
+```
+
+`hash` is the Base64 of the digest to sign, here the SHA-256 of `hello`. The poll waits until the
+session completes, `COMPLETION_DELAY_MS` after it was created. For an authentication the paths
+are `/mid-api/authentication` and `/mid-api/authentication/session/<id>`, with the same body.
+
+Account 01 (`+37200900001`, `30001010015`) ends as `OK`, and its poll answers
+`{"state":"COMPLETE","result":"OK","signature":{"algorithm":"…","value":"…"},"time":"…","traceId":"…"}`.
+An `OK` session needs a certificate: without a test PKI that issues Mobile-ID certificates
+behind `PKI_BASE_URL`, the first request of that account is answered 500 with
+`{"error":"Internal error",…}` ([Run with the test PKI](#run-with-the-test-pki)). The failure
+accounts 05 to 11 need no PKI.
 
 ### Container image
 
@@ -62,18 +89,26 @@ docker build -t mobile-id-mock:local .
 docker run --rm -p 8080:8080 --read-only --tmpfs /tmp mobile-id-mock:local
 ```
 
-**Neither line has run from this repository.** The gate lints the `Dockerfile` (hadolint) and
-builds no image from it; what is said below is what the file asks for, not what an image was seen
-to do.
+**The second line has not run from this repository.** The gate lints the `Dockerfile`
+(hadolint) and builds no image from it; `devbox run e2e` builds one and runs it in a pod of the
+chart ([On Kubernetes](#on-kubernetes)), where it is seen to start as user 65532 with a read-only
+root file system. The rest of what is said below is what the file asks for, not what an image
+was seen to do.
 
 - The process is the JVM, as user 65532 (not root), listening on 8080 (`PORT`). No shell takes part.
 - The root file system may be read-only. The mock writes no file; the JVM needs a writable `/tmp`.
 - The heap follows the container's memory limit: the image sets
   `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`, three quarters of the limit. Set the variable to
   change that. Without a limit the JVM sizes itself by the memory of the machine.
+- The JVM is started with `-XX:+ExitOnOutOfMemoryError`: a mock that runs out of heap ends and
+  leaves the restart to whatever runs the container. The flag is on the command line, so setting
+  `JAVA_TOOL_OPTIONS` does not drop it.
+- The JVM is process 1 and receives the stop signal itself: see [Stopping](#stopping).
 - The image has no `HEALTHCHECK`. `GET /health` answers `{"status":"ok"}` as soon as the mock
   listens, whether or not the PKI is there: point a probe at it.
-- The image carries no labels; a publishing workflow adds them. No image is published.
+- A build from the `Dockerfile` carries no labels; the publishing workflow adds them
+  (`org.opencontainers.image.*`: title, description, source, url, revision, version, created,
+  licenses). No image is published: see [Publishing is closed](#publishing-is-closed).
 
 ## Run with the test PKI
 
@@ -150,16 +185,66 @@ helm install mid ./helm/mobile-id-mock --set pki.baseUrl=http://<pki service>.<n
 ```
 
 `devbox run ci` lints, renders and unit-tests the chart without a cluster. `devbox run e2e`
-([`scripts/e2e.sh`](scripts/e2e.sh)) is the half that needs one: it builds the image, creates a
+([`scripts/e2e.sh`](scripts/e2e.sh)) is the half that needs one: it builds the image, scans it
+for known vulnerabilities ([`scripts/image-scan.sh`](scripts/image-scan.sh): a High or Critical
+finding with a published fix fails; what was accepted, until when and why is in
+[`e2e/grype.yaml`](e2e/grype.yaml)), creates a
 [kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
 installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
 `helm test`, and then asks the mock through a node port: health and version, one session per
-failure account, request validation, an upgrade and a rollback, and the PKI stopped. **It has
-not run anywhere**: it needs a Docker daemon, and the first run is the pull request's.
+failure account, request validation, an upgrade and a rollback, and the PKI stopped. It needs
+a Docker daemon; the `e2e` workflow runs it on every pull request.
 
-Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind
-`E2E_OK_FLOW=1`, which is off: they cannot pass until the test PKI has a Mobile-ID issuer
-([Known gaps](#known-gaps)).
+Its `OK` flows and the checks of the certificate (chain, OCSP, profile) are behind `OK_FLOW` in
+[`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 0: they cannot pass until the test PKI has
+a Mobile-ID issuer ([Known gaps](#known-gaps)).
+
+## Pipeline and releases
+
+[`docs/pipeline.md`](docs/pipeline.md) tells the whole of it: what each check proves, the weekly
+comparison with DEMO and the gate it puts before publishing, what a green run on `main`
+entitles somebody to roll out, how a dependency update travels from Renovate's pull request to
+a release, what stays manual, and what has not happened even once.
+[`docs/releasing.md`](docs/releasing.md) has the versions and how an owner releases.
+
+In short, once publishing is open: every commit of `main` that passes `ci`, `e2e` and the DEMO
+gate is published as a candidate, image
+`ghcr.io/test-government/mobile-id-mock:sha-<7 digits of the commit>` and a chart
+`x.y.z-dev.…` at `oci://ghcr.io/test-government/charts/mobile-id-mock` that runs it by digest.
+The tag is written last, after that digest was scanned and installed on kind from that chart.
+An owner's tag `vx.y.z` gives that same digest the tag `vx.y.z`, without a build, and publishes
+chart `x.y.z`. There is no `latest`. Nothing is signed.
+
+### Publishing is closed
+
+**No image and no chart is published, and none will be until this changes.** The rule of this
+mock is that nothing is published unless API, signing and certificates are shown to match SK's
+DEMO. The certificate third cannot be shown: the test PKI does not issue Mobile-ID certificates,
+so no check can run an `OK` flow of the deployed mock or look at the certificate behind it.
+
+The pipeline is complete and closed by one line, `OK_FLOW=0` in
+[`scripts/ok-flow.sh`](scripts/ok-flow.sh). With it, `scripts/e2e.sh` leaves the `OK` flows
+out, a push to `main` ends green having published nothing, and a release tag fails.
+
+To open it, all of this has to be true:
+
+1. [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) has a release with a
+   Mobile-ID issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile.
+2. `docker-compose.yml` and `e2e/test-pki.yaml` pin that release, by tag and digest.
+3. One pull request sets `OK_FLOW=1`, and its own `e2e` check passes: `OK` flows for signing
+   and authentication, the certificate under the PKI's CA and root, OCSP `good`, and the
+   profile of a PKI leaf equal to DEMO's (`CertificateProfileSpec`, run and not skipped).
+4. The scheduled DEMO check has a `match` for the fixtures of that commit that is at most
+   8 days old, and no `sk-drift` issue is open. That gate is separate from the switch and stays
+   in force afterwards.
+5. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
+   (`Test-Government/.github`) once each has reported, not by a click. They are not required
+   today.
+6. After the first push, an owner makes the two packages on ghcr.io public. That push fails
+   with a message that names them and publishes no candidate; the next one does.
+
+From that pull request on the `OK` flows are part of every `e2e` run and cannot be switched off
+from outside the file.
 
 ## API
 
@@ -181,6 +266,23 @@ not SK's.
 A session is decided when it is created and completes `COMPLETION_DELAY_MS` later. A status poll
 sleeps until that moment or until `timeoutMs` (1000 to 120000, default 10000), whichever is first:
 no polling inside, an answer at the moment of completion, one parked virtual thread per waiting poll.
+
+### Stopping
+
+On `SIGTERM` or `SIGINT` (`docker stop`, a pod that is replaced, Ctrl-C) the mock
+(`http/GracefulStop`):
+
+1. stops listening, so a new connection is refused, while open connections stay. A request that
+   arrives on one of them from then on is answered `503` with `{"error":"Service unavailable",…}`
+   and `Connection: close`, and reaches no route: a mock that is going away starts no session;
+2. waits for the open requests, at most `STOP_TIMEOUT_MS`: a status poll is answered when its
+   session completes or its `timeoutMs` runs out, as always;
+3. when that time is up, answers every poll that still waits with `RUNNING`, the answer of a
+   poll whose `timeoutMs` ran out, gives those answers 2 seconds to be written, and ends.
+
+Whoever stops the mock has to leave it `STOP_TIMEOUT_MS` and a few seconds: `docker stop
+--time 30`, and in the chart `terminationGracePeriodSeconds`, which refuses less. The sessions
+are gone with the process either way. With no request open the mock ends at once.
 
 The signature is made over the submitted hash itself, never hashed again: ECDSA with the value as
 `r || s` (64 bytes for P-256) for an EC key, PKCS#1 v1.5 over the DigestInfo for an RSA key.
@@ -256,6 +358,10 @@ never has a phone or identity number.
 | `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
 | `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
 | `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
+| `STOP_TIMEOUT_MS`     | `20000`                                | Time open requests get to finish when the mock is stopped |
+
+A variable that is not set, or is blank, is read from the Java system property of the same name
+(`java -DPORT=9090 -jar …`); the default applies when there is no such property either.
 
 The addresses inside a certificate (issuer certificate, CRL, OCSP) are not the mock's to
 configure: they are set on the PKI. See [Three kinds of address](#three-kinds-of-address).
@@ -359,17 +465,39 @@ from a certificate), and if one of them holds any of it, it writes no file at al
 makes the same reduction and the same comparison as the build, with DEMO in the mock's place and the
 whole certificate profile, the issuer included.
 
-The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment says.
+A workflow runs the check once a week (`.github/workflows/demo-drift.yml`,
+`scripts/demo-drift.sh`): the core cases, once, without a retry. It keeps the outcome as a
+verdict, `match`, `drift`, `no-verdict` or `broken`, with the time, the commit, DEMO's version
+line and the git trees of the fixtures and of the probe's own code. A `drift` opens the issue
+labelled `sk-drift` with the report, or adds to the open one (`scripts/drift-issue.sh`). The run
+stays green for `match`, `drift` and `no-verdict`: a DEMO that changed, or did not answer, is
+not a defect of `main`. It is red, with the verdict `broken`, when the probe itself did not work.
+`scripts/drift-gate.sh` is what reads the verdicts before anything is published: it passes only
+when the newest verdict is a `match`, at most 8 days old, for the fixtures and the probe of the
+commit at hand, and no `sk-drift` issue is open. Only a run that says `no-verdict` is passed
+over; a run that failed, or left nothing to read, closes the gate.
+
+The `test` task leaves `DemoSyncSpec` out by name, so no build runs it, whatever the environment
+says, and on a CI machine the probe refuses unless the scheduled workflow's script started it
+(`demo/DemoGuard`).
 
 It sends one request at a time, half a second apart, and refuses to send more than the worst case of
 the selected cases (core: at most 20 requests, in practice 14; full: at most 103, in practice 72).
 DEMO is a shared service: run it on a schedule, never per build, never in parallel. A DEMO that does
-not answer, or answers 5xx, aborts the run without a verdict. The report is `build/reports/demo-sync.txt`.
+not answer, or answers 5xx, aborts the run without a verdict, and so does a first request (the
+version line) that is answered with 403, 429, a redirect or an HTML page: that is something in
+front of DEMO. Later in a run such an answer is compared like any other and shows as drift. The
+report is `build/reports/demo-sync.txt`. Beside it, `demo-sync.json` says the same for a
+program: its `outcome` is `match`, `drift`, `no-verdict`, or `broken` when the probe threw (and
+`harvested` or `refused` for a harvest). The task's exit code cannot tell them apart: a run
+without a verdict ends like one that matched.
 
 ## Working on the mock
 
 - [`AGENTS.md`](AGENTS.md): the rules a change has to keep, for people and agents alike.
 - [`docs/adr/`](docs/adr/README.md): the decisions behind the design, one file each.
+- [`docs/pipeline.md`](docs/pipeline.md) and [`docs/releasing.md`](docs/releasing.md): the
+  checks, publishing, dependency updates, versions.
 - [`refs/`](refs/README.md): how to get SK's documentation next to the code for reading
   (`./gradlew fetchRefs`), and why none of it is committed.
 
@@ -391,18 +519,26 @@ not answer, or answers 5xx, aborts the run without a verdict. The report is `bui
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image or chart, no scheduled `demoSync`.** `devbox run ci` lints the
-  `Dockerfile` and renders the chart; it builds no image and has no cluster. A drift of DEMO is
-  reported by one failing run: nothing tells a drift from one odd answer of a shared service.
-- **Never run on a cluster.** `scripts/e2e.sh` builds the image and installs the chart on a kind
-  cluster, and it has not run yet, so nothing has shown that the image starts under the chart's
-  security settings. Its `OK` flows are switched off until the test PKI issues Mobile-ID
-  certificates. What the chart itself lacks is in its
+- **No published image or chart**: [Publishing is closed](#publishing-is-closed). `devbox run ci`
+  lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
+- **Most of the pipeline has not run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
+  only the two checks of a pull request have, `devbox run ci` and `devbox run e2e`: no DEMO
+  check, no candidate, no publish, no release, no Renovate run. The list is at the end of that
+  page.
+- **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
+  attestation.
+- **The scheduled DEMO check has not run.** The workflow and its scripts are written and tested
+  against made-up verdicts; no run has called DEMO from a GitHub runner, so it is not known
+  whether DEMO answers one. One differing run counts as drift: nothing but the person who reads
+  the issue tells a change of DEMO from one odd answer of a shared service.
+- **On a cluster without `OK` flows, and on kind only.** `scripts/e2e.sh` builds the image and
+  installs the chart on a kind cluster, where the image starts under the chart's security
+  settings. Its `OK` flows and its checks of the certificate are switched off until the test PKI
+  issues Mobile-ID certificates, and have not run. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same
   address breaks status polls, and a restart ends every open session.
-- **No graceful stop.** The process ends when it is told to; an open status poll is cut.
 
 ## Known differences
 
@@ -427,6 +563,9 @@ mock's own choice. These are all of them:
 - **A request without `Content-Type: application/json`** is read as JSON all the same.
 - **A body of more than 1 MB**: 413 with `Content Too Large`.
 - **A failure inside the mock**, the PKI included: 500 with `Internal error`.
+- **A request during the stop**, on a connection that was open before it: 503 with
+  `Service unavailable` and `Connection: close` ([Stopping](#stopping)). What DEMO answers while
+  it is taken down is not known.
 - **`Connection: close`** follows a 400 and nothing else. On DEMO that is so for the answers the
   fixtures hold (200, 400, 401, 404, 405); what it does after a 413 or a 500 is not known.
 - **A path with a trailing slash** is the path without it.
@@ -437,6 +576,27 @@ mock's own choice. These are all of them:
   twice).
 - **`timeoutMs`**: a whole number with or without a sign, however large, is brought into the bounds;
   anything else is 400 with DEMO's message. DEMO's answer is known for `1`, for none and for `abc`.
+- **At most 10,000 sessions at a time.** A session is kept for `SESSION_TTL_MINUTES`, and the
+  store holds no more than 10,000 of them (`InMemorySessionStore.MAX_SESSIONS`, a fixed number and
+  not a setting), so that whoever can reach the mock cannot fill its memory with sessions. Beyond
+  that number one session is dropped for every one created; which one is the cache's choice, not
+  necessarily the oldest, and it can be the new one. A poll for a dropped session is answered as
+  one for an unknown session, 404 (fixture `error-unknown-session`). What DEMO does with that many
+  open sessions is not known.
 - **Compression**: the mock never compresses an answer.
 - Whatever the HTTP server refuses before the application sees a request (a request line or a header
   it cannot parse) is the server's own answer, not the error body.
+
+## Contributing, security, licence
+
+- **Contributing**: how a change gets in is the organisation's
+  [CONTRIBUTING.md](https://github.com/Test-Government/.github/blob/main/CONTRIBUTING.md); the
+  rules of this repository are in [`AGENTS.md`](AGENTS.md).
+- **Security**: report a vulnerability with "Report a vulnerability" on this repository's
+  [Security tab](https://github.com/Test-Government/mobile-id-mock/security), not in a public
+  issue. The organisation's
+  [SECURITY.md](https://github.com/Test-Government/.github/blob/main/SECURITY.md) says what is in
+  scope and what to expect.
+- **Licence**: MIT ([`LICENSE`](LICENSE)). The shadow jar (`mobile-id-mock-<version>-all.jar`)
+  carries the licence and notice files its dependencies ship, under `META-INF/`; several of them
+  have the same entry name, so a tool that unpacks the jar keeps one of each name.

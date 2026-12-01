@@ -152,6 +152,25 @@ variable names, then extraEnv, which may not name a variable set before it.
 {{- end }}
 
 {{/*
+terminationGracePeriodSeconds, refused when the mock could not finish its stop inside it. The mock
+answers its open requests for STOP_TIMEOUT_MS, takes up to 2 seconds more to write the last
+answers, and the JVM has to end: 5 seconds on top of the stop timeout. A key removed from config
+leaves the mock its own default, which scripts/chart.sh holds equal to the figure here.
+*/}}
+{{- define "mobile-id-mock.terminationGracePeriodSeconds" -}}
+{{- $mockDefaultStopTimeoutMs := 20000 -}}
+{{- $stopTimeoutMs := $mockDefaultStopTimeoutMs -}}
+{{- if and (hasKey .Values.config "STOP_TIMEOUT_MS") (not (kindIs "invalid" .Values.config.STOP_TIMEOUT_MS)) -}}
+{{- $stopTimeoutMs = int64 .Values.config.STOP_TIMEOUT_MS -}}
+{{- end -}}
+{{- $needed := add (div (add $stopTimeoutMs 999) 1000) 5 -}}
+{{- if lt (int64 .Values.terminationGracePeriodSeconds) $needed -}}
+{{- fail (printf "terminationGracePeriodSeconds is %d, too short for a stop timeout of %d ms: the mock answers its open status polls for that long and needs 5 seconds more to end. Set terminationGracePeriodSeconds to %d or more, or lower config.STOP_TIMEOUT_MS." (int64 .Values.terminationGracePeriodSeconds) $stopTimeoutMs $needed) -}}
+{{- end -}}
+{{- .Values.terminationGracePeriodSeconds -}}
+{{- end }}
+
+{{/*
 The pod-level security context of both pods. Everything but the ids is fixed: the Pod Security
 "restricted" profile is not a default that values can weaken.
 */}}

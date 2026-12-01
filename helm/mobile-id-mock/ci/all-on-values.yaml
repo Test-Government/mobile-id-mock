@@ -17,6 +17,7 @@ config:
   RP_NAME: EXAMPLE
   COMPLETION_DELAY_MS: 0
   SESSION_TTL_MINUTES: 60
+  STOP_TIMEOUT_MS: 1000
 extraEnv:
   - name: JAVA_TOOL_OPTIONS
     value: -XX:MaxRAMPercentage=50.0
@@ -59,7 +60,7 @@ security:
   runAsGroup: 10001
 tmp:
   sizeLimit: 16Mi
-terminationGracePeriodSeconds: 5
+terminationGracePeriodSeconds: 6
 podAnnotations:
   example.invalid/note: mock
 podLabels:

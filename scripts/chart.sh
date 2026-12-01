@@ -31,7 +31,8 @@ yaml_value() {
 }
 
 step "version and appVersion are the mock's version"
-gradle_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)
+# x.y.z-SNAPSHOT between releases, x.y.z in a release commit, nothing else (scripts/version.sh).
+gradle_version=$(sh scripts/version.sh project)
 chart_version=$(yaml_value "$chart/Chart.yaml" version)
 app_version=$(yaml_value "$chart/Chart.yaml" appVersion)
 [ -n "$gradle_version" ] || fail "no version found in build.gradle.kts"
@@ -65,6 +66,34 @@ values_group=$(sed -n 's/^  runAsGroup: \([0-9]*\)$/\1/p' "$chart/values.yaml")
 [ "$values_user $values_group" = "$image_user" ] \
     || fail "values.yaml runs as '$values_user $values_group', the Dockerfile says USER '$image_user'"
 printf '%s\n' "$image_user"
+
+step "the grace period's guard has the mock's stop timeout"
+mock_stop=$(sed -n 's/.*DEFAULT_STOP_TIMEOUT_MS = \([0-9_]*\);.*/\1/p' src/main/java/ee/testgov/mobileidmock/config/MockConfig.java | tr -d _)
+# shellcheck disable=SC2016 # the dollar is the template's, nothing is to expand
+helper_stop=$(sed -n 's/.*\$mockDefaultStopTimeoutMs := \([0-9]*\) .*/\1/p' "$chart/templates/_helpers.tpl")
+values_stop=$(sed -n 's/^  STOP_TIMEOUT_MS: \([0-9]*\)$/\1/p' "$chart/values.yaml")
+[ -n "$mock_stop" ] || fail "no DEFAULT_STOP_TIMEOUT_MS found in MockConfig.java"
+[ "$helper_stop" = "$mock_stop" ] \
+    || fail "templates/_helpers.tpl takes the mock's stop timeout to be '$helper_stop' ms, MockConfig.java has '$mock_stop'"
+[ "$values_stop" = "$mock_stop" ] \
+    || fail "values.yaml sets STOP_TIMEOUT_MS to '$values_stop', MockConfig.java has '$mock_stop'"
+printf '%s ms\n' "$mock_stop"
+
+step "the image ends the JVM when it is out of memory"
+grep '^ENTRYPOINT \["java", "-XX:+ExitOnOutOfMemoryError", ' Dockerfile \
+    || fail "the Dockerfile's ENTRYPOINT does not start the JVM with -XX:+ExitOnOutOfMemoryError"
+
+step "the node image of the e2e cluster is written for the kind in devbox.lock"
+# e2e/kind-cluster.yaml pins a node image and says which kind release it is the default of. kind
+# comes from devbox.lock, and nothing but this keeps the two together.
+kind_locked=$(jq --raw-output '.packages["kind@latest"].version // ""' devbox.lock)
+kind_pinned=$(sed -n 's/^# kind-version: \([0-9.]*\)$/\1/p' e2e/kind-cluster.yaml)
+[ -n "$kind_locked" ] || fail "devbox.lock has no version of kind"
+[ "$kind_pinned" = "$kind_locked" ] \
+    || fail "devbox.lock has kind $kind_locked, e2e/kind-cluster.yaml pins the node image of kind '$kind_pinned': take the image kind's release notes name for $kind_locked and change both lines there"
+grep -Eq '^    image: kindest/node:v[0-9.]+@sha256:[a-f0-9]{64}$' e2e/kind-cluster.yaml \
+    || fail "e2e/kind-cluster.yaml does not pin the node image by tag and digest"
+printf 'kind %s\n' "$kind_locked"
 
 step "ci/ holds the gate's overlays and nothing else"
 expected=$(for v in $variants; do printf '%s\n' "$chart/ci/$v-values.yaml"; done | sort)
@@ -165,6 +194,21 @@ for file in Chart.yaml values.yaml values.schema.json README.md templates/deploy
     grep -qx "mobile-id-mock/$file" build/chart/package/files.txt || fail "the package lacks $file"
 done
 cat build/chart/package/files.txt
+
+step "a published package runs the image it was built with, by digest"
+# What scripts/publish.sh does with a real build, here with made-up ones: a build of main and a
+# release. The script itself checks what the package's defaults render.
+rm -rf build/chart/published
+sh scripts/chart-package.sh 9.9.9-dev.20260101000000.g0a1b2c3 sha-0a1b2c3 \
+    sha256:0000000000000000000000000000000000000000000000000000000000000000 build/chart/published
+sh scripts/chart-package.sh 9.9.9 '' \
+    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published
+if sh scripts/chart-package.sh 9.9.9-SNAPSHOT '' \
+    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published 2> /dev/null; then
+    fail "a package of a -SNAPSHOT version was made: nothing is published under one"
+fi
+tar -xzOf build/chart/published/mobile-id-mock-9.9.9.tgz mobile-id-mock/README.md | grep -q '^Chart version 9.9.9, ' \
+    || fail "the README in the package does not carry the package's version"
 
 step "README.md is what helm-docs writes"
 helm-docs --chart-search-root helm --log-level warning

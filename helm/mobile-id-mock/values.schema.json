@@ -75,7 +75,8 @@
         "RP_UUID": {"type": "string", "minLength": 1},
         "RP_NAME": {"type": "string", "minLength": 1},
         "COMPLETION_DELAY_MS": {"type": "integer", "minimum": 0},
-        "SESSION_TTL_MINUTES": {"type": "integer", "minimum": 1}
+        "SESSION_TTL_MINUTES": {"type": "integer", "minimum": 1},
+        "STOP_TIMEOUT_MS": {"type": "integer", "minimum": 0}
       }
     },
     "extraEnv": {
