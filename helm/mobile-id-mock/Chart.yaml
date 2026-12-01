@@ -1,0 +1,19 @@
+apiVersion: v2
+name: mobile-id-mock
+description: >-
+  Kubernetes deployment of mobile-id-mock (Test-Government/mobile-id-mock), a mock of SK's
+  Mobile-ID REST API for tests. A test tool with no support promise, never for production.
+type: application
+# The chart has no releases of its own: version and appVersion are the mock's version
+# (build.gradle.kts) and change only together with it. scripts/chart.sh fails when they differ.
+version: 0.1.0-SNAPSHOT
+appVersion: "0.1.0-SNAPSHOT"
+kubeVersion: ">=1.25.0-0"
+keywords:
+  - mobile-id
+  - mock
+  - test
+  - eid
+home: https://github.com/Test-Government/mobile-id-mock
+sources:
+  - https://github.com/Test-Government/mobile-id-mock

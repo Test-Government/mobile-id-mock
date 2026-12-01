@@ -1,0 +1,172 @@
+{{ template "chart.header" . }}
+
+Chart version {{ template "chart.version" . }}, for mobile-id-mock {{ template "chart.appVersion" . }}. Kubernetes {{ template "chart.kubeVersion" . }}.
+
+[mobile-id-mock](https://github.com/Test-Government/mobile-id-mock), a mock of SK's Mobile-ID
+REST API, on Kubernetes: one Deployment with one pod, a Service, a ServiceAccount. A test tool:
+maintained on a best-effort basis, no support promise, never for production.
+
+Licence: MIT, the licence of the repository this chart is part of.
+
+## Before you install
+
+- **A test PKI.** The mock holds no certificate: it fetches them from an
+  [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) at run time. The chart
+  does not deploy that PKI. Run it first and give the chart the address of its management API
+  (port 8082) as `pki.baseUrl`. The value is required and has no default: the chart cannot know
+  the Service's name, and a wrong guess would show only when the first `OK` flow answers 500.
+- **An image.** The default is `ghcr.io/test-government/mobile-id-mock:v<appVersion>`. No image
+  is published yet, and a chart of a version that ends in `-SNAPSHOT` never has one: name an
+  image of your own with `image.repository`, `image.tag` and, better, `image.digest`.
+- **A PKI that issues Mobile-ID certificates** for an `OK` flow. The repository's README says
+  under "Run with the test PKI" what works without one.
+
+## Install
+
+```sh
+helm install mid ./helm/mobile-id-mock \
+  --set pki.baseUrl=http://eid-test-pki.<namespace>.svc:8082
+```
+
+A relying party in the cluster is then configured with
+`http://mid-mobile-id-mock.<namespace>.svc:8080/mid-api`. Set `fullnameOverride` to choose the
+Service's name. The install notes print the address, and `helm test mid` checks it.
+
+## Configuration
+
+The mock is configured by environment variables, and so is the chart:
+
+| Values | Variables | |
+|---|---|---|
+| `pki.baseUrl`, `pki.ca`, `pki.timeoutMs` | `PKI_BASE_URL`, `PKI_CA`, `PKI_TIMEOUT_MS` | the connection to the test PKI |
+| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES` | under the variable's own name, typed by the schema |
+| `extraEnv` | any other | Kubernetes `env` entries, as written |
+| none | `PORT` | fixed at 8080 inside the pod; `service.port` is the port others call |
+
+- A key under `config` that is not a variable of the mock is refused when the chart is rendered,
+  so a misspelt name does not become a setting that is silently ignored. A key set to `null` is
+  left out and the mock uses its own default.
+- `extraEnv` is for what the chart does not model: `JAVA_TOOL_OPTIONS`, or a variable of a later
+  version of the mock. An entry that names a variable from the table is refused: it would stand
+  twice in the pod.
+- A change of any of these is a change of the pod template: `helm upgrade` replaces the pod.
+  `helm rollback` returns to the previous values the same way.
+- With `--set`, a value that looks like a number is read as one. Use `--set-string` for a tag or
+  a relying party name made of digits: `--set-string image.tag=20261127`.
+- The addresses inside a certificate (issuer, CRL, OCSP) are set on the PKI, not here. They have
+  to resolve where the relying party validates the certificate.
+- The chart renders no Secret and reads none: the mock has no secret setting. `extraEnv` takes a
+  `valueFrom.secretKeyRef` should that change.
+
+## One pod
+
+The mock keeps its sessions in the memory of the process. This decides three things:
+
+- **`replicaCount` is 1** (or 0 to stop the mock). The schema refuses more: behind a Service, a
+  status poll would reach a pod that does not have the session.
+- **An upgrade stops the old pod before it starts the next** (`strategy: Recreate`). A rolling
+  update would run two pods for a while and fail in the same way, only less visibly.
+- **A rollout, a restart or the loss of the node loses every open session**, and until the next
+  pod is ready the Service answers nobody. No setting of the chart changes that: a rollout
+  without a lost request needs sessions kept outside the pod, which the mock does not have.
+  Roll the mock between test runs, not during one.
+
+The mock does not wait for open status polls when it is stopped, so
+`terminationGracePeriodSeconds` is the cluster's usual 30 seconds and not the length of the
+longest poll.
+
+The mock also keeps each certificate for as long as it runs, and the PKI forgets the
+certificates it issued when it restarts. **Restart the mock after the PKI**
+(`kubectl rollout restart deployment/<name>`), or it serves certificates the PKI's OCSP
+responder does not know.
+
+## Security
+
+- The pods meet the Pod Security "restricted" profile, and no value weakens it: not root (the
+  image's own user 65532; `security.runAsUser: null` leaves the id to the cluster), no privilege
+  escalation, all capabilities dropped, the runtime's default seccomp profile, a read-only root
+  file system with `/tmp` as a size-limited `emptyDir`.
+- The ServiceAccount has no role, its token is not mounted, and the namespace's Services are
+  not injected as environment variables.
+- The pod speaks plain HTTP. TLS, authentication and rate limiting, where wanted, belong to
+  whatever stands in front of the Service; the chart has no Ingress and no NetworkPolicy.
+- Signing or verifying the image is the cluster's matter; the chart offers `image.digest`.
+
+## Memory
+
+`resources` is empty by default: the mock has not been load-tested, and the chart does not
+offer a figure nobody measured. The image sets `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`,
+so the heap is three quarters of the pod's memory limit, and of the node's memory when there is
+no limit. On a shared cluster set `resources.limits.memory`; the install notes say so as long as
+it is missing. To size the heap differently, put `JAVA_TOOL_OPTIONS` into `extraEnv`.
+
+## Behind a registry mirror
+
+Only the image's repository changes, and the `helm test` pod follows it:
+
+```yaml
+image:
+  repository: <mirror>/test-government/mobile-id-mock
+  digest: sha256:<digest of the release>
+  pullSecrets:
+    - name: <secret>
+```
+
+## Versions
+
+- The chart has no version of its own: `version` and `appVersion` are the mock's version and
+  change in the commit that changes the mock's. Chart `x.y.z` runs image `vx.y.z`.
+- Between releases the version ends in `-SNAPSHOT`. No image has such a tag: name the image.
+- The values are a contract. A key that is renamed or removed is named in the notes of the
+  release that does it.
+- Nothing is published yet: neither the image nor the chart. The chart is installed from a
+  checkout of the repository.
+
+## Values
+
+Generated by [helm-docs](https://github.com/norwoodj/helm-docs) from the comments in
+`values.yaml`: edit the comments, run `helm-docs --chart-search-root helm`, commit both. The
+gate fails when this file is not what helm-docs writes. `values.schema.json` refuses unknown
+keys, also under `image`, `pki`, `config`, `service`, `serviceAccount`, `probes`, `security`,
+`tmp` and `tests`.
+
+{{ template "chart.valuesTable" . }}
+
+## Check an installation
+
+```sh
+helm test mid                  # a pod that asks the Service for /health and /mid-api/version
+kubectl port-forward service/mid-mobile-id-mock 8080:8080 &
+curl http://localhost:8080/health             # {"status":"ok"}
+curl http://localhost:8080/mid-api/version    # the version line of the DEMO service
+```
+
+The `helm test` pod runs `wget` from the mock's own image, without a shell, so a cluster
+behind a mirror needs no second image. `tests.image` names another image that has `wget`.
+
+`scripts/e2e.sh` in the repository installs the chart on a local
+[kind](https://kind.sigs.k8s.io/) cluster next to the test PKI and checks it from outside the
+pod (`devbox run e2e`; it needs Docker).
+
+## Known limits
+
+- **One pod, sessions in memory**: see [One pod](#one-pod). No rollout without lost requests,
+  no PodDisruptionBudget, no autoscaling.
+- **No image and no chart are published.** `image.repository` and the tag scheme are those of
+  the planned release; until then every installation names its own image.
+- **Never installed on a cluster.** The gate renders, validates and unit-tests the chart;
+  `scripts/e2e.sh`, which installs it, has not run anywhere. In particular nothing has shown yet
+  that the image starts with a read-only root file system under an enforced "restricted"
+  namespace, or that the `helm test` pod passes.
+- **The `helm test` pod depends on `wget` in the mock's image**, which is there because the
+  image's base has it, not because the mock needs it.
+- **No resource defaults**, see [Memory](#memory). The JVM is not told to exit on an
+  `OutOfMemoryError`; the liveness probe is what restarts a mock that stopped answering.
+- **No graceful stop**: a status poll that is open when the pod stops is cut.
+- **No metrics**: the mock has no metrics endpoint, so the chart has no ServiceMonitor, rule or
+  dashboard.
+- **No Ingress, NetworkPolicy, TLS, authentication or persistence.** The mock's only outgoing
+  connection is to the PKI's management API.
+- **The test PKI is not part of the chart** and has no chart. It runs as root and writes to its
+  own file system, so it cannot run in a namespace that enforces "restricted".
+- [`CRITERIA.md`](CRITERIA.md) lists what the chart is held to and where it falls short.

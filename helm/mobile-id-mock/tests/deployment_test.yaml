@@ -1,0 +1,535 @@
+suite: deployment
+templates:
+  - templates/deployment.yaml
+release:
+  name: mid
+  namespace: tools
+# A fixed version: the cases test the templates, not the release they are in.
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+set:
+  pki.baseUrl: http://pki.example.invalid:8082
+tests:
+  - it: is one Deployment named after the release and the chart
+    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: Deployment}
+      - equal: {path: metadata.name, value: mid-mobile-id-mock}
+      - equal: {path: 'metadata.labels["app.kubernetes.io/version"]', value: 9.9.9}
+      - equal: {path: 'metadata.labels["helm.sh/chart"]', value: mobile-id-mock-9.9.9}
+
+  - it: takes fullnameOverride as the whole name
+    set:
+      fullnameOverride: mid-mock
+    asserts:
+      - equal: {path: metadata.name, value: mid-mock}
+
+  - it: takes nameOverride into the name and the selector
+    set:
+      nameOverride: mobile
+    asserts:
+      - equal: {path: metadata.name, value: mid-mobile}
+      - equal: {path: 'spec.selector.matchLabels["app.kubernetes.io/name"]', value: mobile}
+
+  # --- one replica
+
+  - it: runs one pod and replaces it by stopping it first
+    asserts:
+      - equal: {path: spec.replicas, value: 1}
+      - equal: {path: spec.strategy, value: {type: Recreate}}
+
+  - it: can be stopped with zero replicas
+    set:
+      replicaCount: 0
+    asserts:
+      - equal: {path: spec.replicas, value: 0}
+
+  - it: refuses a second replica
+    set:
+      replicaCount: 2
+    asserts:
+      - failedTemplate:
+          errorPattern: "replicaCount.*maximum"
+
+  # --- image
+
+  - it: runs the image tagged v + appVersion from the organisation's registry
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/test-government/mobile-id-mock:v9.9.9
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
+      - notExists: {path: spec.template.spec.imagePullSecrets}
+
+  - it: takes a tag as it is written
+    set:
+      image.tag: sha-0a1b2c3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/test-government/mobile-id-mock:sha-0a1b2c3
+
+  - it: appends a digest to the tag
+    set:
+      image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/test-government/mobile-id-mock:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: takes a mirror's repository, a digest and a pull secret without other changes
+    values:
+      - ../ci/mirror-values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.invalid/proxy/test-government/mobile-id-mock:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      - equal: {path: spec.template.spec.imagePullSecrets, value: [{name: mirror-pull}]}
+
+  - it: never renders the tag latest, whatever is emptied
+    set:
+      image.tag: ""
+      image.digest: ""
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: ":latest|:$|:@"
+
+  - it: refuses the tag latest
+    set:
+      image.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/image/tag': 'not' failed"
+
+  - it: refuses a digest that is not sha256 and 64 hexadecimal digits
+    set:
+      image.digest: sha256:abc
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/digest"
+
+  - it: refuses an empty repository
+    set:
+      image.repository: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/repository"
+
+  - it: refuses a pull policy that Kubernetes does not have
+    set:
+      image.pullPolicy: Sometimes
+    asserts:
+      - failedTemplate:
+          errorPattern: "image/pullPolicy"
+
+  - it: refuses an unknown key under image
+    set:
+      image.registry: registry.example.invalid
+    asserts:
+      - failedTemplate:
+          errorPattern: "image.*additional properties 'registry'"
+
+  - it: refuses an unknown key at the root
+    set:
+      ingress.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "additional properties 'ingress'"
+
+  - it: accepts the keys a parent chart adds to a subchart
+    set:
+      global.anything: x
+      enabled: true
+    asserts:
+      - hasDocuments: {count: 1}
+
+  # --- configuration
+
+  - it: sets the port, the PKI and the mock's settings with the mock's defaults
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - {name: PORT, value: "8080"}
+            - {name: PKI_BASE_URL, value: "http://pki.example.invalid:8082"}
+            - {name: PKI_CA, value: community-eidq2021e}
+            - {name: PKI_TIMEOUT_MS, value: "10000"}
+            - {name: COMPLETION_DELAY_MS, value: "1000"}
+            - {name: RP_NAME, value: DEMO}
+            - {name: RP_UUID, value: 00000000-0000-0000-0000-000000000000}
+            - {name: SESSION_TTL_MINUTES, value: "5"}
+
+  - it: refuses to render without pki.baseUrl and says what it is
+    set:
+      pki.baseUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "pki.baseUrl is required: the management API of the ee-eid-test-pki"
+
+  - it: refuses a pki.baseUrl that is not an http address
+    set:
+      pki.baseUrl: eid-test-pki:8082
+    asserts:
+      - failedTemplate:
+          errorPattern: "pki/baseUrl"
+
+  - it: refuses an unknown key under pki
+    set:
+      pki.url: http://pki.example.invalid:8082
+    asserts:
+      - failedTemplate:
+          errorPattern: "pki.*additional properties 'url'"
+
+  - it: takes the PKI's CA and timeout
+    set:
+      pki.ca: community-example
+      pki.timeoutMs: 2500
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PKI_CA, value: community-example}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PKI_TIMEOUT_MS, value: "2500"}
+
+  - it: writes a large whole number in full
+    set:
+      pki.timeoutMs: 120000000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PKI_TIMEOUT_MS, value: "120000000"}
+
+  - it: writes a large whole number from a values file in full
+    values:
+      - values/large-numbers.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PKI_TIMEOUT_MS, value: "120000000"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: COMPLETION_DELAY_MS, value: "3600000"}
+
+  - it: passes config through under the mock's own variable names
+    set:
+      config.RP_UUID: 11111111-1111-1111-1111-111111111111
+      config.RP_NAME: EXAMPLE
+      config.COMPLETION_DELAY_MS: 0
+      config.SESSION_TTL_MINUTES: 60
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: RP_UUID, value: 11111111-1111-1111-1111-111111111111}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: RP_NAME, value: EXAMPLE}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: COMPLETION_DELAY_MS, value: "0"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: SESSION_TTL_MINUTES, value: "60"}
+
+  - it: leaves a setting to the mock when its key is removed
+    set:
+      config.RP_NAME: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: RP_NAME}
+          any: true
+
+  - it: refuses a config key that is not a variable of the mock
+    set:
+      config.RP_UUDI: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "config.*additional properties 'RP_UUDI'"
+
+  - it: refuses a config value of the wrong type
+    set:
+      config.COMPLETION_DELAY_MS: soon
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/COMPLETION_DELAY_MS"
+
+  - it: refuses a relying party name that was read as a number
+    set:
+      config.RP_NAME: 12345
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/RP_NAME"
+
+  - it: appends extraEnv as it is written, after the chart's own variables
+    set:
+      extraEnv:
+        - name: JAVA_TOOL_OPTIONS
+          value: -XX:MaxRAMPercentage=50.0
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+    asserts:
+      - lengthEqual: {path: "spec.template.spec.containers[0].env", count: 10}
+      - equal:
+          path: spec.template.spec.containers[0].env[8]
+          value: {name: JAVA_TOOL_OPTIONS, value: -XX:MaxRAMPercentage=50.0}
+      - equal:
+          path: spec.template.spec.containers[0].env[9]
+          value: {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+
+  - it: refuses an extraEnv entry that names a variable the chart owns
+    set:
+      extraEnv:
+        - name: PKI_BASE_URL
+          value: http://other.example.invalid:8082
+    asserts:
+      - failedTemplate:
+          errorMessage: "extraEnv must not set PKI_BASE_URL: that variable is set by pki.baseUrl. Change it there and remove it from extraEnv."
+
+  - it: refuses an extraEnv entry that names the port
+    set:
+      extraEnv:
+        - name: PORT
+          value: "9090"
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set PORT"
+
+  - it: refuses an extraEnv entry that names a config variable, also a removed one
+    set:
+      config.RP_NAME: null
+      extraEnv:
+        - name: SESSION_TTL_MINUTES
+          value: "1"
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv must not set SESSION_TTL_MINUTES: that variable is set by config.SESSION_TTL_MINUTES"
+
+  - it: refuses an extraEnv entry without a name
+    set:
+      extraEnv:
+        - value: x
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraEnv/0"
+
+  # --- pod security
+
+  - it: meets the Pod Security restricted profile with the image's own user
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - notExists: {path: spec.template.spec.hostNetwork}
+      - notExists: {path: spec.template.spec.hostPID}
+      - notExists: {path: spec.template.spec.hostIPC}
+      - lengthEqual: {path: spec.template.spec.containers, count: 1}
+
+  - it: leaves the user to the image or the cluster when the ids are removed
+    set:
+      security.runAsUser: null
+      security.runAsGroup: null
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+
+  - it: refuses to run as root
+    set:
+      security.runAsUser: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "security/runAsUser"
+
+  - it: has no switch that weakens the profile
+    set:
+      security.readOnlyRootFilesystem: false
+    asserts:
+      - failedTemplate:
+          errorPattern: "security.*additional properties 'readOnlyRootFilesystem'"
+
+  - it: mounts no ServiceAccount token and takes no Service as environment
+    asserts:
+      - equal: {path: spec.template.spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.template.spec.enableServiceLinks, value: false}
+      - equal: {path: spec.template.spec.serviceAccountName, value: mid-mobile-id-mock}
+
+  - it: runs as the namespace's default account when none is created
+    set:
+      serviceAccount.create: false
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: default}
+
+  - it: runs as a named account
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: existing
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: existing}
+
+  - it: has /tmp as its only volume, an emptyDir with a size limit
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: tmp
+              emptyDir: {sizeLimit: 64Mi}
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - {name: tmp, mountPath: /tmp}
+
+  - it: takes another size limit for /tmp
+    set:
+      tmp.sizeLimit: 16Mi
+    asserts:
+      - equal: {path: "spec.template.spec.volumes[0].emptyDir.sizeLimit", value: 16Mi}
+
+  - it: refuses a size limit that is not a quantity
+    set:
+      tmp.sizeLimit: plenty
+    asserts:
+      - failedTemplate:
+          errorPattern: "tmp/sizeLimit"
+
+  # --- probes
+
+  - it: probes the health path on the container port, three ways
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - {name: http, containerPort: 8080, protocol: TCP}
+
+  - it: switches each probe off by itself
+    set:
+      probes.startup.enabled: false
+      probes.liveness.enabled: false
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].startupProbe"}
+      - notExists: {path: "spec.template.spec.containers[0].livenessProbe"}
+      - exists: {path: "spec.template.spec.containers[0].readinessProbe"}
+
+  - it: switches the readiness probe off
+    set:
+      probes.readiness.enabled: false
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].readinessProbe"}
+
+  - it: takes a path and timings for the probes
+    set:
+      probes.path: /mid-api/version
+      probes.startup.failureThreshold: 120
+      probes.liveness.periodSeconds: 30
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].startupProbe.failureThreshold", value: 120}
+      - equal: {path: "spec.template.spec.containers[0].startupProbe.httpGet.path", value: /mid-api/version}
+      - equal: {path: "spec.template.spec.containers[0].livenessProbe.periodSeconds", value: 30}
+
+  - it: refuses a probe path that is not absolute
+    set:
+      probes.path: health
+    asserts:
+      - failedTemplate:
+          errorPattern: "probes/path"
+
+  - it: refuses a probe period of zero
+    set:
+      probes.readiness.periodSeconds: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "probes/readiness/periodSeconds"
+
+  # --- resources, stop, placement, pass-throughs
+
+  - it: sets no resources by default
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].resources"}
+
+  - it: passes resources through
+    set:
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {memory: 256Mi}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 256Mi}
+
+  - it: gives the pod the cluster's usual time to stop, and another when asked
+    asserts:
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 30}
+
+  - it: takes another termination grace period
+    set:
+      terminationGracePeriodSeconds: 5
+    asserts:
+      - equal: {path: spec.template.spec.terminationGracePeriodSeconds, value: 5}
+
+  - it: adds nothing about placement by default
+    asserts:
+      - notExists: {path: spec.template.spec.nodeSelector}
+      - notExists: {path: spec.template.spec.tolerations}
+      - notExists: {path: spec.template.spec.affinity}
+      - notExists: {path: spec.template.spec.topologySpreadConstraints}
+      - notExists: {path: spec.template.spec.priorityClassName}
+      - notExists: {path: spec.template.metadata.annotations}
+
+  - it: passes placement, labels, annotations and extra volumes through
+    values:
+      - ../ci/all-on-values.yaml
+    asserts:
+      - equal: {path: spec.template.spec.nodeSelector, value: {kubernetes.io/os: linux}}
+      - equal: {path: spec.template.spec.tolerations, value: [{key: example.invalid/test, operator: Exists}]}
+      - exists: {path: spec.template.spec.affinity.nodeAffinity}
+      - equal: {path: "spec.template.spec.topologySpreadConstraints[0].topologyKey", value: kubernetes.io/hostname}
+      - equal: {path: spec.template.spec.priorityClassName, value: example-priority}
+      - equal: {path: 'spec.template.metadata.annotations["example.invalid/note"]', value: mock}
+      - equal: {path: 'spec.template.metadata.labels["example.invalid/tier"]', value: test}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: extra, emptyDir: {}}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: extra, mountPath: /extra, readOnly: true}
+      - equal: {path: "spec.template.spec.volumes[0].name", value: tmp}

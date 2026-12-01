@@ -1,0 +1,162 @@
+suite: helm test pod
+templates:
+  - templates/tests/test-connection.yaml
+release:
+  name: mid
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+set:
+  pki.baseUrl: http://pki.example.invalid:8082
+tests:
+  - it: is a hook pod that asks the Service for the health and the version, with the mock's own image
+    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: Pod}
+      - equal: {path: metadata.name, value: mid-mobile-id-mock-test}
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: test}
+      - equal: {path: spec.restartPolicy, value: Never}
+      - lengthEqual: {path: spec.containers, count: 2}
+      - equal: {path: "spec.containers[0].name", value: health}
+      - equal: {path: "spec.containers[0].image", value: "ghcr.io/test-government/mobile-id-mock:v9.9.9"}
+      - equal: {path: "spec.containers[0].command", value: [wget]}
+      - equal:
+          path: spec.containers[0].args
+          value: ["-q", "-T", "10", "-O", "-", "http://mid-mobile-id-mock:8080/health"]
+      - equal: {path: "spec.containers[1].name", value: version}
+      - equal: {path: "spec.containers[1].image", value: "ghcr.io/test-government/mobile-id-mock:v9.9.9"}
+      - equal:
+          path: spec.containers[1].args
+          value: ["-q", "-T", "10", "-O", "-", "http://mid-mobile-id-mock:8080/mid-api/version"]
+
+  - it: has labels of its own, so that neither the Service nor a query for the mock's pods selects it
+    set:
+      podLabels: {example.invalid/tier: test}
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            helm.sh/chart: mobile-id-mock-9.9.9
+            app.kubernetes.io/name: mobile-id-mock-test
+            app.kubernetes.io/instance: mid
+            app.kubernetes.io/component: test
+            app.kubernetes.io/version: "9.9.9"
+            app.kubernetes.io/managed-by: Helm
+            example.invalid/tier: test
+      - notEqual: {path: 'metadata.labels["app.kubernetes.io/name"]', value: mobile-id-mock}
+
+  - it: keeps a name label of its own under nameOverride
+    set:
+      nameOverride: mid
+    asserts:
+      - equal: {path: 'metadata.labels["app.kubernetes.io/name"]', value: mid-test}
+
+  - it: meets the Pod Security restricted profile, spelled out
+    asserts:
+      - equal:
+          path: spec.securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+      - equal:
+          path: spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - equal:
+          path: spec.containers[1].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities: {drop: [ALL]}
+      - equal: {path: spec.automountServiceAccountToken, value: false}
+      - equal: {path: spec.enableServiceLinks, value: false}
+
+  - it: follows the Service's name and port
+    set:
+      fullnameOverride: mid-mock
+      service.port: 80
+    asserts:
+      - equal: {path: metadata.name, value: mid-mock-test}
+      - equal:
+          path: spec.containers[0].args[5]
+          value: http://mid-mock:80/health
+
+  - it: follows the mock's image behind a mirror, digest and pull secret included
+    values:
+      - ../ci/mirror-values.yaml
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: registry.example.invalid/proxy/test-government/mobile-id-mock:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      - equal: {path: spec.imagePullSecrets, value: [{name: mirror-pull}]}
+
+  - it: takes an image of its own by repository, tag and digest
+    set:
+      tests.image.repository: registry.example.invalid/tools/http-client
+      tests.image.tag: "1.0"
+      tests.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.containers[1].image
+          value: registry.example.invalid/tools/http-client:1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+  - it: takes an image of its own by digest alone
+    set:
+      tests.image.repository: registry.example.invalid/tools/http-client
+      tests.image.digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    asserts:
+      - equal:
+          path: spec.containers[0].image
+          value: registry.example.invalid/tools/http-client@sha256:1111111111111111111111111111111111111111111111111111111111111111
+
+  - it: refuses an image of its own without a tag or a digest
+    set:
+      tests.image.repository: registry.example.invalid/tools/http-client
+    asserts:
+      - failedTemplate:
+          errorPattern: "tests.image.tag or tests.image.digest is required when tests.image.repository is set"
+
+  - it: refuses a tag without a repository
+    set:
+      tests.image.tag: "1.0"
+    asserts:
+      - failedTemplate:
+          errorPattern: "tests.image.tag and tests.image.digest are read only together with tests.image.repository"
+
+  - it: refuses the tag latest for an image of its own
+    set:
+      tests.image.repository: registry.example.invalid/tools/http-client
+      tests.image.tag: latest
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/tests/image/tag': 'not' failed"
+
+  - it: is placed like the mock's pod
+    set:
+      nodeSelector: {example.invalid/pool: tools}
+      tolerations:
+        - {key: example.invalid/test, operator: Exists}
+      podLabels: {example.invalid/tier: test}
+    asserts:
+      - equal: {path: spec.nodeSelector, value: {example.invalid/pool: tools}}
+      - equal: {path: spec.tolerations, value: [{key: example.invalid/test, operator: Exists}]}
+      - equal: {path: 'metadata.labels["example.invalid/tier"]', value: test}
+
+  - it: is not rendered when switched off
+    set:
+      tests.enabled: false
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: refuses an unknown key under tests
+    set:
+      tests.command: curl
+    asserts:
+      - failedTemplate:
+          errorPattern: "tests.*additional properties 'command'"

@@ -1,0 +1,10 @@
+# chart-testing: `ct lint --config helm/mobile-id-mock/ci/ct.yaml --charts helm/mobile-id-mock`
+# from the repository root. It lints the chart once per ci/*-values.yaml. Maintainers are not
+# looked up on a code host. The version-increment check is off because the chart's version is
+# the mock's version and moves only with it (scripts/chart.sh holds the two together).
+target-branch: main
+chart-dirs:
+  - helm
+validate-maintainers: false
+check-version-increment: false
+helm-lint-extra-args: --strict

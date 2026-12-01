@@ -1,0 +1,227 @@
+# mobile-id-mock
+
+Chart version 0.1.0-SNAPSHOT, for mobile-id-mock 0.1.0-SNAPSHOT. Kubernetes >=1.25.0-0.
+
+[mobile-id-mock](https://github.com/Test-Government/mobile-id-mock), a mock of SK's Mobile-ID
+REST API, on Kubernetes: one Deployment with one pod, a Service, a ServiceAccount. A test tool:
+maintained on a best-effort basis, no support promise, never for production.
+
+Licence: MIT, the licence of the repository this chart is part of.
+
+## Before you install
+
+- **A test PKI.** The mock holds no certificate: it fetches them from an
+  [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) at run time. The chart
+  does not deploy that PKI. Run it first and give the chart the address of its management API
+  (port 8082) as `pki.baseUrl`. The value is required and has no default: the chart cannot know
+  the Service's name, and a wrong guess would show only when the first `OK` flow answers 500.
+- **An image.** The default is `ghcr.io/test-government/mobile-id-mock:v<appVersion>`. No image
+  is published yet, and a chart of a version that ends in `-SNAPSHOT` never has one: name an
+  image of your own with `image.repository`, `image.tag` and, better, `image.digest`.
+- **A PKI that issues Mobile-ID certificates** for an `OK` flow. The repository's README says
+  under "Run with the test PKI" what works without one.
+
+## Install
+
+```sh
+helm install mid ./helm/mobile-id-mock \
+  --set pki.baseUrl=http://eid-test-pki.<namespace>.svc:8082
+```
+
+A relying party in the cluster is then configured with
+`http://mid-mobile-id-mock.<namespace>.svc:8080/mid-api`. Set `fullnameOverride` to choose the
+Service's name. The install notes print the address, and `helm test mid` checks it.
+
+## Configuration
+
+The mock is configured by environment variables, and so is the chart:
+
+| Values | Variables | |
+|---|---|---|
+| `pki.baseUrl`, `pki.ca`, `pki.timeoutMs` | `PKI_BASE_URL`, `PKI_CA`, `PKI_TIMEOUT_MS` | the connection to the test PKI |
+| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES` | under the variable's own name, typed by the schema |
+| `extraEnv` | any other | Kubernetes `env` entries, as written |
+| none | `PORT` | fixed at 8080 inside the pod; `service.port` is the port others call |
+
+- A key under `config` that is not a variable of the mock is refused when the chart is rendered,
+  so a misspelt name does not become a setting that is silently ignored. A key set to `null` is
+  left out and the mock uses its own default.
+- `extraEnv` is for what the chart does not model: `JAVA_TOOL_OPTIONS`, or a variable of a later
+  version of the mock. An entry that names a variable from the table is refused: it would stand
+  twice in the pod.
+- A change of any of these is a change of the pod template: `helm upgrade` replaces the pod.
+  `helm rollback` returns to the previous values the same way.
+- With `--set`, a value that looks like a number is read as one. Use `--set-string` for a tag or
+  a relying party name made of digits: `--set-string image.tag=20261127`.
+- The addresses inside a certificate (issuer, CRL, OCSP) are set on the PKI, not here. They have
+  to resolve where the relying party validates the certificate.
+- The chart renders no Secret and reads none: the mock has no secret setting. `extraEnv` takes a
+  `valueFrom.secretKeyRef` should that change.
+
+## One pod
+
+The mock keeps its sessions in the memory of the process. This decides three things:
+
+- **`replicaCount` is 1** (or 0 to stop the mock). The schema refuses more: behind a Service, a
+  status poll would reach a pod that does not have the session.
+- **An upgrade stops the old pod before it starts the next** (`strategy: Recreate`). A rolling
+  update would run two pods for a while and fail in the same way, only less visibly.
+- **A rollout, a restart or the loss of the node loses every open session**, and until the next
+  pod is ready the Service answers nobody. No setting of the chart changes that: a rollout
+  without a lost request needs sessions kept outside the pod, which the mock does not have.
+  Roll the mock between test runs, not during one.
+
+The mock does not wait for open status polls when it is stopped, so
+`terminationGracePeriodSeconds` is the cluster's usual 30 seconds and not the length of the
+longest poll.
+
+The mock also keeps each certificate for as long as it runs, and the PKI forgets the
+certificates it issued when it restarts. **Restart the mock after the PKI**
+(`kubectl rollout restart deployment/<name>`), or it serves certificates the PKI's OCSP
+responder does not know.
+
+## Security
+
+- The pods meet the Pod Security "restricted" profile, and no value weakens it: not root (the
+  image's own user 65532; `security.runAsUser: null` leaves the id to the cluster), no privilege
+  escalation, all capabilities dropped, the runtime's default seccomp profile, a read-only root
+  file system with `/tmp` as a size-limited `emptyDir`.
+- The ServiceAccount has no role, its token is not mounted, and the namespace's Services are
+  not injected as environment variables.
+- The pod speaks plain HTTP. TLS, authentication and rate limiting, where wanted, belong to
+  whatever stands in front of the Service; the chart has no Ingress and no NetworkPolicy.
+- Signing or verifying the image is the cluster's matter; the chart offers `image.digest`.
+
+## Memory
+
+`resources` is empty by default: the mock has not been load-tested, and the chart does not
+offer a figure nobody measured. The image sets `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0`,
+so the heap is three quarters of the pod's memory limit, and of the node's memory when there is
+no limit. On a shared cluster set `resources.limits.memory`; the install notes say so as long as
+it is missing. To size the heap differently, put `JAVA_TOOL_OPTIONS` into `extraEnv`.
+
+## Behind a registry mirror
+
+Only the image's repository changes, and the `helm test` pod follows it:
+
+```yaml
+image:
+  repository: <mirror>/test-government/mobile-id-mock
+  digest: sha256:<digest of the release>
+  pullSecrets:
+    - name: <secret>
+```
+
+## Versions
+
+- The chart has no version of its own: `version` and `appVersion` are the mock's version and
+  change in the commit that changes the mock's. Chart `x.y.z` runs image `vx.y.z`.
+- Between releases the version ends in `-SNAPSHOT`. No image has such a tag: name the image.
+- The values are a contract. A key that is renamed or removed is named in the notes of the
+  release that does it.
+- Nothing is published yet: neither the image nor the chart. The chart is installed from a
+  checkout of the repository.
+
+## Values
+
+Generated by [helm-docs](https://github.com/norwoodj/helm-docs) from the comments in
+`values.yaml`: edit the comments, run `helm-docs --chart-search-root helm`, commit both. The
+gate fails when this file is not what helm-docs writes. `values.schema.json` refuses unknown
+keys, also under `image`, `pki`, `config`, `service`, `serviceAccount`, `probes`, `security`,
+`tmp` and `tests`.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| affinity | object | `{}` | Affinity of the mock's pod. |
+| config.COMPLETION_DELAY_MS | int | `1000` | Milliseconds from the creation of a session to its completion. A status poll waits until then. |
+| config.RP_NAME | string | `"DEMO"` | The relying party name the mock accepts, in any letter case. |
+| config.RP_UUID | string | `"00000000-0000-0000-0000-000000000000"` | The relying party UUID the mock accepts, compared case-sensitively. |
+| config.SESSION_TTL_MINUTES | int | `5` | Minutes a session is kept in memory. |
+| extraEnv | list | `[]` | Further environment variables of the mock's container, as Kubernetes `env` entries (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a variable of a later mock that the chart does not know yet. A name the chart sets itself is refused. |
+| extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
+| extraVolumes | list | `[]` | Extra volumes of the mock's pod. |
+| fullnameOverride | string | `""` | Replaces the whole object name (default: the release name, with the chart name appended unless it already contains it). Set it when other configuration has to name the Service. |
+| image.digest | string | `""` | Image digest (`sha256:` and 64 hexadecimal digits). When set, the reference is `repository:tag@digest` and the digest decides what runs. |
+| image.pullPolicy | string | `"IfNotPresent"` | When the kubelet pulls the image. |
+| image.pullSecrets | list | `[]` | Names of the pull secrets, as `- name: <secret>`. Used by the mock's pod and the `helm test` pod. |
+| image.repository | string | `"ghcr.io/test-government/mobile-id-mock"` | The mock's image. Behind a registry mirror only this changes. |
+| image.tag | string | `v` + appVersion | Image tag. Empty means `v` + the chart's appVersion: chart `x.y.z` runs image `vx.y.z`. `latest` is refused. |
+| nameOverride | string | `""` | Replaces the chart name in object names and labels. |
+| nodeSelector | object | `{}` | Node selector of the mock's pod and the `helm test` pod. |
+| pki.baseUrl | string | `""` | REQUIRED. The management API of the ee-eid-test-pki the mock gets its certificates and keys from (`PKI_BASE_URL`), for example `http://<pki service>.<namespace>.svc:8082`. There is no default: the chart cannot know the name of that Service, and a wrong guess shows only when the first `OK` flow answers 500. |
+| pki.ca | string | `"community-eidq2021e"` | The issuing CA of the leaves in that PKI (`PKI_CA`). |
+| pki.timeoutMs | int | `10000` | Timeout in milliseconds of every call to the PKI, for connecting and for each answer (`PKI_TIMEOUT_MS`). |
+| podAnnotations | object | `{}` | Annotations of the mock's pod. |
+| podLabels | object | `{}` | Extra labels of the mock's pod and the `helm test` pod. |
+| priorityClassName | string | `""` | Priority class of the mock's pod. |
+| probes.liveness.enabled | bool | `true` | Restart the container when the mock stops answering. |
+| probes.liveness.failureThreshold | int | `3` | Failed attempts before the container is restarted. |
+| probes.liveness.periodSeconds | int | `10` | Seconds between attempts. |
+| probes.liveness.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| probes.path | string | `"/health"` | The path all three probes call on the container's port. The mock answers it as soon as it listens, with or without the PKI. |
+| probes.readiness.enabled | bool | `true` | Take the pod out of the Service while the mock does not answer. |
+| probes.readiness.failureThreshold | int | `3` | Failed attempts before the pod is not ready. |
+| probes.readiness.periodSeconds | int | `5` | Seconds between attempts. |
+| probes.readiness.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| probes.startup.enabled | bool | `true` | Hold the other probes back until the mock answers once. |
+| probes.startup.failureThreshold | int | `30` | Attempts before the container is restarted. With `periodSeconds` this is the start-up budget: 60 seconds by default, far more than a JVM needs to open a port; it has not been measured on a loaded node. |
+| probes.startup.periodSeconds | int | `2` | Seconds between attempts. |
+| probes.startup.timeoutSeconds | int | `2` | Seconds one attempt may take. |
+| replicaCount | int | `1` | Number of pods: 1, or 0 to stop the mock. More is refused, because sessions are kept in the memory of the pod that created them. |
+| resources | object | `{}` | Requests and limits of the mock's container. Empty by default: the mock has not been load-tested, so the chart has no figure to offer. The JVM takes three quarters of the memory limit as its heap, and of the node's memory when there is no limit: set `limits.memory`. |
+| security.runAsGroup | int | `65532` | Group id of the process, as `runAsUser`. |
+| security.runAsUser | int | `65532` | User id of the process. The default is the image's own user (`USER` in the Dockerfile). `null` leaves the choice to the image or to the cluster. |
+| service.annotations | object | `{}` | Annotations of the Service. |
+| service.nodePort | string | `nil` | Fixed node port, used only when `type` is `NodePort`; empty lets the cluster choose. |
+| service.port | int | `8080` | Port of the Service. The container always listens on 8080. |
+| service.type | string | `"ClusterIP"` | Service type. |
+| serviceAccount.annotations | object | `{}` | Annotations of the created ServiceAccount. |
+| serviceAccount.create | bool | `true` | Create a ServiceAccount for the pod. It has no role and its token is not mounted. |
+| serviceAccount.name | string | `""` | Name of the ServiceAccount. Empty: the chart's full name when `create` is true, else `default`. |
+| terminationGracePeriodSeconds | int | `30` | Seconds between the stop signal and the kill. The mock does not wait for open status polls when it stops, so a longer period does not save one. |
+| tests.enabled | bool | `true` | Render the `helm test` pod: it calls `/health` and `/mid-api/version` through the Service. It exists only while `helm test` runs. |
+| tests.image.digest | string | `""` | Digest of that image. |
+| tests.image.repository | string | `""` | Image of the `helm test` pod; it must contain `wget`. Empty: the mock's own image reference, whole, so that a mirror needs no second image. |
+| tests.image.tag | string | `""` | Tag of that image. Required with `repository`, unless `digest` is set. `latest` is refused. |
+| tmp.sizeLimit | string | `"64Mi"` | Size limit of the `emptyDir` mounted at `/tmp`, the only writable path. The mock writes no file; the JVM keeps a small performance-data file there. |
+| tolerations | list | `[]` | Tolerations of the mock's pod and the `helm test` pod. |
+| topologySpreadConstraints | list | `[]` | Topology spread constraints of the mock's pod. |
+
+## Check an installation
+
+```sh
+helm test mid                  # a pod that asks the Service for /health and /mid-api/version
+kubectl port-forward service/mid-mobile-id-mock 8080:8080 &
+curl http://localhost:8080/health             # {"status":"ok"}
+curl http://localhost:8080/mid-api/version    # the version line of the DEMO service
+```
+
+The `helm test` pod runs `wget` from the mock's own image, without a shell, so a cluster
+behind a mirror needs no second image. `tests.image` names another image that has `wget`.
+
+`scripts/e2e.sh` in the repository installs the chart on a local
+[kind](https://kind.sigs.k8s.io/) cluster next to the test PKI and checks it from outside the
+pod (`devbox run e2e`; it needs Docker).
+
+## Known limits
+
+- **One pod, sessions in memory**: see [One pod](#one-pod). No rollout without lost requests,
+  no PodDisruptionBudget, no autoscaling.
+- **No image and no chart are published.** `image.repository` and the tag scheme are those of
+  the planned release; until then every installation names its own image.
+- **Never installed on a cluster.** The gate renders, validates and unit-tests the chart;
+  `scripts/e2e.sh`, which installs it, has not run anywhere. In particular nothing has shown yet
+  that the image starts with a read-only root file system under an enforced "restricted"
+  namespace, or that the `helm test` pod passes.
+- **The `helm test` pod depends on `wget` in the mock's image**, which is there because the
+  image's base has it, not because the mock needs it.
+- **No resource defaults**, see [Memory](#memory). The JVM is not told to exit on an
+  `OutOfMemoryError`; the liveness probe is what restarts a mock that stopped answering.
+- **No graceful stop**: a status poll that is open when the pod stops is cut.
+- **No metrics**: the mock has no metrics endpoint, so the chart has no ServiceMonitor, rule or
+  dashboard.
+- **No Ingress, NetworkPolicy, TLS, authentication or persistence.** The mock's only outgoing
+  connection is to the PKI's management API.
+- **The test PKI is not part of the chart** and has no chart. It runs as root and writes to its
+  own file system, so it cannot run in a namespace that enforces "restricted".
+- [`CRITERIA.md`](CRITERIA.md) lists what the chart is held to and where it falls short.

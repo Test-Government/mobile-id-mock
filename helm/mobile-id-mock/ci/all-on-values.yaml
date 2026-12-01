@@ -1,0 +1,101 @@
+# Every switch moved and every pass-through filled. Not a deployment profile; the names are
+# placeholders and the figures are there to be rendered, not recommended.
+nameOverride: mid
+fullnameOverride: mid-mock
+image:
+  tag: v9.9.9
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: Always
+  pullSecrets:
+    - name: pull-secret
+pki:
+  baseUrl: https://eid-test-pki.example.invalid:8082
+  ca: community-example
+  timeoutMs: 2500
+config:
+  RP_UUID: 11111111-1111-1111-1111-111111111111
+  RP_NAME: EXAMPLE
+  COMPLETION_DELAY_MS: 0
+  SESSION_TTL_MINUTES: 60
+extraEnv:
+  - name: JAVA_TOOL_OPTIONS
+    value: -XX:MaxRAMPercentage=50.0
+  - name: POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+service:
+  type: NodePort
+  port: 80
+  nodePort: 30080
+  annotations:
+    example.invalid/note: mock
+serviceAccount:
+  name: mid-mock-account
+  annotations:
+    example.invalid/note: mock
+probes:
+  path: /health
+  startup:
+    periodSeconds: 1
+    timeoutSeconds: 1
+    failureThreshold: 120
+  readiness:
+    periodSeconds: 2
+    timeoutSeconds: 1
+    failureThreshold: 2
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 5
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 256Mi
+security:
+  runAsUser: 10001
+  runAsGroup: 10001
+tmp:
+  sizeLimit: 16Mi
+terminationGracePeriodSeconds: 5
+podAnnotations:
+  example.invalid/note: mock
+podLabels:
+  example.invalid/tier: test
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: example.invalid/test
+    operator: Exists
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        preference:
+          matchExpressions:
+            - key: example.invalid/pool
+              operator: In
+              values: [test]
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: mid
+priorityClassName: example-priority
+extraVolumes:
+  - name: extra
+    emptyDir: {}
+extraVolumeMounts:
+  - name: extra
+    mountPath: /extra
+    readOnly: true
+tests:
+  enabled: true
+  image:
+    repository: registry.example.invalid/tools/http-client
+    tag: "1.0"
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111

@@ -10,6 +10,8 @@ Evidence is cited by name:
 - a fixture by its file name without `.json`, under `src/test/resources/demo`: what SK's DEMO
   service answered;
 - a spec or class by its name, under `src/test/groovy` or `src/main/java`;
+- a case of the chart's unit tests by its suite and name, under `helm/mobile-id-mock/tests`, and a
+  step of a script under `scripts/` by what it prints;
 - SK's API document as `MID-API §n`: section `n` of the `README.md` of
   [SK-EID/MID](https://github.com/SK-EID/MID). `refs/SOURCES.tsv` has the revision the sections
   were read in and the names of SK's other material (`refs/README.md`).
@@ -22,3 +24,4 @@ Evidence is cited by name:
 | [0004](0004-certificates-from-the-test-pki.md) | Certificates come from ee-eid-test-pki at run time; the mock holds no key material | accepted 2026-11-27 |
 | [0005](0005-own-choices-are-listed.md) | Where DEMO's answer is not known, the mock's choice is listed in the README | accepted 2026-11-27 |
 | [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | accepted 2026-11-27 |
+| [0007](0007-the-chart-follows-the-mock.md) | The chart runs one pod, asks for the PKI's address and names settings as the mock does | proposed 2026-11-27 |

@@ -1,0 +1,46 @@
+{{- if .Values.tests.enabled }}
+{{- $base := printf "http://%s:%v" (include "mobile-id-mock.fullname" .) .Values.service.port }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ printf "%s-test" (include "mobile-id-mock.fullname" . | trunc 58 | trimSuffix "-") }}
+  labels:
+    {{- include "mobile-id-mock.testLabels" . | nindent 4 }}
+    {{- with .Values.podLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    helm.sh/hook: test
+    # A failed pod stays for its log until the next run.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  serviceAccountName: {{ include "mobile-id-mock.serviceAccountName" . }}
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.image.pullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- include "mobile-id-mock.podSecurityContext" . | nindent 4 }}
+  containers:
+    # wget is called directly, without a shell: one container per address.
+    {{- range $name, $path := dict "health" .Values.probes.path "version" "/mid-api/version" }}
+    - name: {{ $name }}
+      image: {{ include "mobile-id-mock.testImage" $ }}
+      imagePullPolicy: {{ $.Values.image.pullPolicy }}
+      securityContext:
+        {{- include "mobile-id-mock.containerSecurityContext" $ | nindent 8 }}
+      command: ["wget"]
+      args: ["-q", "-T", "10", "-O", "-", {{ printf "%s%s" $base $path | quote }}]
+    {{- end }}
+  {{- with .Values.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.tolerations }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

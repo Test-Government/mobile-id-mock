@@ -1,0 +1,93 @@
+suite: service
+templates:
+  - templates/service.yaml
+release:
+  name: mid
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+set:
+  pki.baseUrl: http://pki.example.invalid:8082
+tests:
+  - it: is a ClusterIP Service on 8080 that selects the mock's pod
+    asserts:
+      - isKind: {of: Service}
+      - equal: {path: metadata.name, value: mid-mobile-id-mock}
+      - equal: {path: spec.type, value: ClusterIP}
+      - equal:
+          path: spec.ports
+          value:
+            - {name: http, port: 8080, targetPort: http, protocol: TCP}
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: mobile-id-mock
+            app.kubernetes.io/instance: mid
+      - notExists: {path: metadata.annotations}
+
+  - it: is named by fullnameOverride, the name other configuration points at
+    set:
+      fullnameOverride: mid-mock
+    asserts:
+      - equal: {path: metadata.name, value: mid-mock}
+
+  - it: takes a fixed node port for a NodePort Service
+    set:
+      service.type: NodePort
+      service.nodePort: 30080
+    asserts:
+      - equal: {path: spec.type, value: NodePort}
+      - equal: {path: "spec.ports[0].nodePort", value: 30080}
+
+  - it: lets the cluster choose the node port when none is given
+    set:
+      service.type: NodePort
+    asserts:
+      - notExists: {path: "spec.ports[0].nodePort"}
+
+  - it: sets a node port only for a NodePort Service
+    set:
+      service.nodePort: 30080
+    asserts:
+      - notExists: {path: "spec.ports[0].nodePort"}
+
+  - it: takes another Service port and keeps the container's
+    set:
+      service.port: 80
+    asserts:
+      - equal: {path: "spec.ports[0].port", value: 80}
+      - equal: {path: "spec.ports[0].targetPort", value: http}
+
+  - it: takes annotations
+    set:
+      service.annotations:
+        example.invalid/note: mock
+    asserts:
+      - equal: {path: 'metadata.annotations["example.invalid/note"]', value: mock}
+
+  - it: can be a LoadBalancer
+    set:
+      service.type: LoadBalancer
+    asserts:
+      - equal: {path: spec.type, value: LoadBalancer}
+
+  - it: refuses a Service type outside the three
+    set:
+      service.type: ExternalName
+    asserts:
+      - failedTemplate:
+          errorPattern: "service/type"
+
+  - it: refuses a port that is no port
+    set:
+      service.port: 70000
+    asserts:
+      - failedTemplate:
+          errorPattern: "service/port"
+
+  - it: refuses an unknown key under service
+    set:
+      service.clusterIP: None
+    asserts:
+      - failedTemplate:
+          errorPattern: "service.*additional properties 'clusterIP'"

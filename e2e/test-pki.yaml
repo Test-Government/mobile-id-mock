@@ -1,0 +1,79 @@
+# ee-eid-test-pki for scripts/e2e.sh: a plain Deployment and Service, because the PKI has no
+# chart. The image is the one docker-compose.yml pins, by tag and digest. Not a way to run the
+# PKI anywhere else: it keeps what it issues in the container and loses it with the pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eid-test-pki
+  namespace: pki
+  labels:
+    app.kubernetes.io/name: eid-test-pki
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: eid-test-pki
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: eid-test-pki
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: eid-test-pki
+          image: ghcr.io/test-government/ee-eid-test-pki:sha-8b3ea14@sha256:fabba3a4913355ca4297dc8aaee8010e67cc16bb83a3039575630cd16a087425
+          env:
+            # Written into every certificate the PKI issues: where its issuer's certificate and
+            # CRL and its OCSP responder are, for a relying party anywhere in this cluster.
+            - name: PKI_HTTP_BASE
+              value: http://eid-test-pki.pki.svc:8080
+            - name: PKI_OCSP_BASE
+              value: http://eid-test-pki.pki.svc:8081
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: ocsp
+              containerPort: 8081
+            - name: management
+              containerPort: 8082
+          startupProbe:
+            httpGet:
+              path: /health
+              port: management
+            periodSeconds: 2
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: management
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eid-test-pki
+  namespace: pki
+  labels:
+    app.kubernetes.io/name: eid-test-pki
+spec:
+  # The mock calls port 8082 inside the cluster. The node ports are for the script on the host
+  # (e2e/kind-cluster.yaml publishes them on loopback).
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: eid-test-pki
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 31080
+    - name: ocsp
+      port: 8081
+      targetPort: ocsp
+      nodePort: 31081
+    - name: management
+      port: 8082
+      targetPort: management
+      nodePort: 31082

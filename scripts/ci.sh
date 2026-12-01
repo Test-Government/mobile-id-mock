@@ -17,6 +17,9 @@ step shellcheck scripts/*.sh
 step awk '/^ *#/ { next } /^ *ports: *$/ { p = 1; next } p && /^ *- / { n++; if ($0 !~ /^ *- "127\.0\.0\.1:/) { bad = 1; print FNR ": " $0 }; next } { p = 0; if (/^ *ports:/) { bad = 1; print FNR ": " $0 } } END { exit bad || !n }' docker-compose.yml
 step hadolint Dockerfile
 step actionlint .github/workflows/*.yml
+# The Helm chart: lint, render, validate, unit tests and its agreement with the mock, in a script
+# of its own because it loops over Kubernetes versions and values files.
+step sh scripts/chart.sh
 step ./gradlew build
 # The build rewrites docs/openapi.json from the annotations; the committed copy has to be that text.
 step git diff --exit-code -- docs/openapi.json
