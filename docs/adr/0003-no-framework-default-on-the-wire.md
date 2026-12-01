@@ -1,6 +1,6 @@
 # 0003 Nothing on the wire is a framework's default
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 

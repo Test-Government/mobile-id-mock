@@ -1,6 +1,6 @@
 # 0001 The mock has its own test accounts, not DEMO's users
 
-Status: accepted 2026-11-27
+Status: proposed 2026-11-27
 
 ## Context
 
