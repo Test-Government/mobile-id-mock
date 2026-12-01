@@ -53,6 +53,32 @@ The build needs a JDK 25. [Devbox](https://www.jetify.com/devbox) provides it an
 tools from `devbox.json` (`devbox run ci`, or `devbox shell` and then the `./gradlew` lines above);
 with a JDK 25 of your own, `./gradlew` works without Devbox.
 
+### A first request
+
+A relying party starts a session and polls its status. With the mock on `:8080`, a signature for
+account 07, whose sessions end as `USER_CANCELLED` ([Accounts and outcomes](#accounts-and-outcomes)):
+
+```bash
+curl -s -X POST localhost:8080/mid-api/signature -H 'Content-Type: application/json' -d '{
+  "relyingPartyUUID": "00000000-0000-0000-0000-000000000000", "relyingPartyName": "DEMO",
+  "phoneNumber": "+37200900007", "nationalIdentityNumber": "30001010070",
+  "hash": "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=", "hashType": "SHA256", "language": "ENG" }'
+# {"sessionID":"<id>"}
+curl -s 'localhost:8080/mid-api/signature/session/<id>?timeoutMs=10000'
+# {"state":"COMPLETE","result":"USER_CANCELLED","time":"…","traceId":"…"}
+```
+
+`hash` is the Base64 of the digest to sign, here the SHA-256 of `hello`. The poll waits until the
+session completes, `COMPLETION_DELAY_MS` after it was created. For an authentication the paths
+are `/mid-api/authentication` and `/mid-api/authentication/session/<id>`, with the same body.
+
+Account 01 (`+37200900001`, `30001010015`) ends as `OK`, and its poll answers
+`{"state":"COMPLETE","result":"OK","signature":{"algorithm":"…","value":"…"},"time":"…","traceId":"…"}`.
+An `OK` session needs a certificate: without a test PKI that issues Mobile-ID certificates
+behind `PKI_BASE_URL`, the first request of that account is answered 500 with
+`{"error":"Internal error",…}` ([Run with the test PKI](#run-with-the-test-pki)). The failure
+accounts 05 to 11 need no PKI.
+
 ### Container image
 
 `Dockerfile` builds the image in two stages: the jar on a JDK 25, then a JRE 25 that holds the jar
