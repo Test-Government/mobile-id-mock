@@ -1,0 +1,45 @@
+{
+    "case" : "error-signature-unknown-display-text-format",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/signature",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "93cSRnvwjUDaYV6W/mt+H4+l7cvIIRgNOnQRwWv0X8Q=",
+                    "hashType" : "SHA256",
+                    "language" : "ENG",
+                    "displayText" : "x",
+                    "displayTextFormat" : "UTF-8"
+                }
+            },
+            "response" : {
+                "status" : 400,
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "119"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"Unknown displayTextFormat 'UTF-8'\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
+            },
+            "elapsedMs" : 63,
+            "polls" : 1
+        }
+    ]
+}

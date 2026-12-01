@@ -1,0 +1,184 @@
+package ee.testgov.mobileidmock.pki;
+
+import ee.testgov.mobileidmock.http.JsonBody;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.cert.X509Certificate;
+import java.time.Duration;
+import java.util.Enumeration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * {@link CertificateProvider} backed by the {@code ee-eid-test-pki} management API.
+ *
+ * <p>A leaf is the PKI's: the mock downloads its PKCS#12 (password {@code test}) and keeps the loaded
+ * {@link CertAndKey} for the life of the process. Only when the PKI has no such leaf (404) does the mock
+ * have it issued, and then both leaves of the identity in one call, since the PKI issues a leaf anew
+ * every time it is asked and a second call would replace the certificates of the first. All of this
+ * happens under one lock per identity (country and code), so concurrent first uses of an identity issue
+ * it once, and no request to the PKI is made while a map is being updated.
+ *
+ * <p>The mock does not ask again for a leaf it holds. A PKI that lost its leaves (it keeps them in its
+ * container) does not know the certificates this mock serves: restart the mock after the PKI.
+ */
+public final class EidTestPkiCertificateProvider implements CertificateProvider {
+
+    private static final String P12_PASSWORD = "test";
+
+    private final String baseUrl;
+    private final String ca;
+    private final Duration timeout;
+    private final HttpClient http;
+    private final Map<String, CertAndKey> leaves = new ConcurrentHashMap<>();
+    private final Map<String, Lock> identityLocks = new ConcurrentHashMap<>();
+
+    /** @param timeout for connecting to the PKI and, separately, for each of its answers */
+    public EidTestPkiCertificateProvider(String baseUrl, String ca, Duration timeout) {
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.ca = ca;
+        this.timeout = timeout;
+        this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
+    }
+
+    @Override
+    public CertAndKey forIdentity(String country, String nationalIdentityNumber, LeafType type, PersonName name) {
+        // The PKI keeps a distinct leaf per country for the same code, so the country is part of the identity.
+        String identity = country + "/" + nationalIdentityNumber;
+        CertAndKey leaf = leaves.get(key(identity, type));
+        if (leaf != null) {
+            return leaf;
+        }
+        Lock lock = identityLocks.computeIfAbsent(identity, _ -> new ReentrantLock());
+        lock.lock();
+        try {
+            leaf = leaves.get(key(identity, type));
+            if (leaf != null) {
+                return leaf;
+            }
+            byte[] p12 = fetchP12(country, nationalIdentityNumber, type);
+            if (p12 == null) {
+                issueBoth(country, nationalIdentityNumber, name);
+                // The issue replaced whatever leaf of this identity the PKI had, so none that is held is current.
+                for (LeafType each : LeafType.values()) {
+                    leaves.remove(key(identity, each));
+                }
+                p12 = fetchP12(country, nationalIdentityNumber, type);
+                if (p12 == null) {
+                    throw new PkiException("ee-eid-test-pki at " + baseUrl + " issued a leaf under " + ca
+                            + " and then answered 404 to its PKCS#12");
+                }
+            }
+            leaf = load(p12);
+            leaves.put(key(identity, type), leaf);
+            return leaf;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static String key(String identity, LeafType type) {
+        return identity + "/" + type.path();
+    }
+
+    private void issueBoth(String country, String code, PersonName name) {
+        String body = JsonBody.object()
+                .string("code", code)
+                .string("surname", name.surname())
+                .string("given", name.givenName())
+                .string("type", "both")
+                .text();
+        String path = "/cas/" + ca + "/leaves";
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path + "?country=" + country))
+                .timeout(timeout)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> response = send(request, "POST " + path, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 404) {
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " has no issuing CA " + ca + said(response.body()));
+        }
+        if (response.statusCode() != 201) {
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " answered HTTP " + response.statusCode()
+                    + " to POST " + path + said(response.body()));
+        }
+    }
+
+    /** The PKCS#12 of a leaf, or {@code null} when the PKI answers 404: it has no such leaf, or no such CA. */
+    private byte[] fetchP12(String country, String code, LeafType type) {
+        // The identity number stays out of what is logged: the path is described without it.
+        String described = "GET /cas/" + ca + "/leaves/{code}/" + type.path() + ".p12";
+        URI uri = URI.create(baseUrl + "/cas/" + ca + "/leaves/" + code + "/" + type.path()
+                + ".p12?password=" + P12_PASSWORD + "&country=" + country);
+        HttpResponse<byte[]> response = send(HttpRequest.newBuilder(uri).timeout(timeout).GET().build(), described,
+                HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() == 404) {
+            return null;
+        }
+        if (response.statusCode() != 200) {
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " answered HTTP " + response.statusCode()
+                    + " to " + described + said(new String(response.body(), StandardCharsets.UTF_8)));
+        }
+        return response.body();
+    }
+
+    private static CertAndKey load(byte[] p12) {
+        try {
+            KeyStore keyStore = KeyStore.getInstance("PKCS12");
+            keyStore.load(new ByteArrayInputStream(p12), P12_PASSWORD.toCharArray());
+            String alias = firstKeyAlias(keyStore);
+            PrivateKey privateKey = (PrivateKey) keyStore.getKey(alias, P12_PASSWORD.toCharArray());
+            X509Certificate certificate = (X509Certificate) keyStore.getCertificate(alias);
+            return new CertAndKey(certificate, privateKey);
+        } catch (GeneralSecurityException | IOException e) {
+            throw new PkiException("ee-eid-test-pki answered a PKCS#12 that cannot be loaded", e);
+        }
+    }
+
+    private static String firstKeyAlias(KeyStore keyStore) throws GeneralSecurityException {
+        Enumeration<String> aliases = keyStore.aliases();
+        while (aliases.hasMoreElements()) {
+            String alias = aliases.nextElement();
+            if (keyStore.isKeyEntry(alias)) {
+                return alias;
+            }
+        }
+        throw new PkiException("ee-eid-test-pki answered a PKCS#12 without a key");
+    }
+
+    /** What the PKI said, shortened to one line, for the message of a failure. */
+    private static String said(String body) {
+        String line = body == null ? "" : body.strip().replaceAll("\\s+", " ");
+        return line.isEmpty() ? "" : ": " + (line.length() > 200 ? line.substring(0, 200) + "..." : line);
+    }
+
+    private <T> HttpResponse<T> send(HttpRequest request, String described, HttpResponse.BodyHandler<T> handler) {
+        try {
+            return http.send(request, handler);
+        } catch (HttpTimeoutException e) {
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " did not answer " + described + " within "
+                    + timeout.toMillis() + " ms", e);
+        } catch (ConnectException e) {
+            throw new PkiException("ee-eid-test-pki is unreachable at " + baseUrl + " (" + described + ")", e);
+        } catch (IOException e) {
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " failed " + described + ": " + e, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new PkiException("interrupted while waiting for ee-eid-test-pki at " + baseUrl + " (" + described + ")", e);
+        }
+    }
+}

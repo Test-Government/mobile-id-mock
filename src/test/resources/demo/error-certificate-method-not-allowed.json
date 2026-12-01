@@ -1,0 +1,31 @@
+{
+    "case" : "error-certificate-method-not-allowed",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/certificate"
+            },
+            "response" : {
+                "status" : 405,
+                "headers" : {
+                    "content-length" : [
+                        "109"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"Method not allowed: GET\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
+            },
+            "elapsedMs" : 77,
+            "polls" : 1
+        }
+    ]
+}

@@ -1,0 +1,91 @@
+plugins {
+    application
+    groovy // Spock (Groovy) tests under src/test/groovy
+    // One runnable jar (build/libs/mobile-id-mock-<version>-all.jar) for image builders that take a jar.
+    id("com.gradleup.shadow") version "9.6.1"
+}
+
+group = "ee.testgov"
+version = "0.1.0-SNAPSHOT"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("io.javalin:javalin:7.2.2")
+    // Pin the whole Jackson family via the BOM: the javalin-openapi plugin drags in jackson-bom 2.21.0
+    // transitively, so declaring 2.21.4 here (higher wins) keeps every jackson module aligned and off the
+    // vulnerable 2.19.0–2.21.3 range.
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.4"))
+    implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
+    implementation("org.slf4j:slf4j-simple:2.0.16")
+
+    // OpenAPI: spec generated at compile time from @OpenApi annotations, served + Swagger UI.
+    implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.2.2")
+    implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.2.2")
+    annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.2")
+
+    // Test framework: Spock (Groovy 5) + rest-assured, running on the JUnit Platform.
+    testImplementation("org.apache.groovy:groovy:5.0.7")
+    testImplementation("org.spockframework:spock-core:2.4-groovy-5.0")
+    testImplementation("io.rest-assured:rest-assured:6.0.1")
+    // rest-assured pulls commons-codec 1.11 (flagged WS-2019-0379); force a patched version (test scope only).
+    testImplementation("commons-codec:commons-codec:1.17.1")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    // Test certificates are made, and certificate profiles read, with BouncyCastle; the mock itself signs with the JDK's providers.
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.84")
+
+    // SK's official Mobile-ID client — acceptance harness verifying the mock against real RP code.
+    // See README, "Compared with DEMO". It brings bcprov-jdk15on, which collides with the mock's jdk18on edition.
+    testImplementation("ee.sk.mid:mid-rest-java-client:1.7") {
+        exclude(group = "org.bouncycastle", module = "bcprov-jdk15on")
+    }
+}
+
+application {
+    mainClass = "ee.testgov.mobileidmock.Application"
+}
+
+tasks.withType<JavaCompile> {
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // The probe of DEMO is no part of a build, whatever the environment or a system property says:
+    // only the demoSync task below runs it.
+    filter { excludeTestsMatching("*DemoSyncSpec") }
+}
+
+// The probe of SK's DEMO service: the only task that leaves the machine, never part of a build.
+//   ./gradlew demoSync                 compare DEMO's answers to the core cases with the fixtures (about 20 requests)
+//   ./gradlew demoSync -Pscope=full    the same for every case
+//   ./gradlew demoSync -Pmode=harvest  send every case and rewrite the fixtures (raw answers, reduced to placeholders) and demo-version.txt
+//   ... -Pcase=<name>                  that one case only (and the version)
+tasks.register<Test>("demoSync") {
+    description = "Compares SK's Mobile-ID DEMO with the fixtures (or harvests them with -Pmode=harvest)."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching("*DemoSyncSpec") }
+    systemProperty("demo.mode", providers.gradleProperty("mode").getOrElse("check"))
+    systemProperty("demo.scope", providers.gradleProperty("scope").getOrElse("core"))
+    providers.gradleProperty("case").orNull?.let { systemProperty("demo.case", it) }
+    outputs.upToDateWhen { false }
+    testLogging { showStandardStreams = true }
+}
+
+tasks.shadowJar {
+    // INCLUDE lets the transformer see every copy of a service file; the default drops all but the first.
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    mergeServiceFiles()
+}

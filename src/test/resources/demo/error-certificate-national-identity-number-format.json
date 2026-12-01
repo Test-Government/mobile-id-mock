@@ -1,0 +1,40 @@
+{
+    "case" : "error-certificate-national-identity-number-format",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/certificate",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumberTenDigits}"
+                }
+            },
+            "response" : {
+                "status" : 400,
+                "headers" : {
+                    "connection" : [
+                        "close"
+                    ],
+                    "content-length" : [
+                        "134"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"error\":\"nationalIdentityNumber must contain of 11 digits\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
+            },
+            "elapsedMs" : 48,
+            "polls" : 1
+        }
+    ]
+}

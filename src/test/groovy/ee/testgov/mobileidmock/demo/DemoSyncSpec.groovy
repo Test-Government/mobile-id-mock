@@ -1,0 +1,98 @@
+package ee.testgov.mobileidmock.demo
+
+import org.opentest4j.TestAbortedException
+import spock.lang.Requires
+import spock.lang.Specification
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.LocalDate
+
+/**
+ * The probe of SK's DEMO service, run only by {@code ./gradlew demoSync}: the {@code test} task leaves
+ * this class out by name (see build.gradle.kts), and outside Gradle it is skipped without {@code demo.mode}.
+ * {@code check} sends the cases, with SK's test numbers, and fails when an answer differs from its
+ * fixture ({@link Comparison}) or a signature does not verify: the service has drifted from what the
+ * mock was built against. {@code harvest} rewrites the fixtures from the answers: raw bodies and headers,
+ * reduced to placeholders and facts, so that no test number, certificate or signature is written; the
+ * reduced answers are checked for that before any file is touched ({@link Fixtures#writeAll}).
+ * Requests go out one at a time, half a second apart, and never more than the budget below; a service
+ * that does not answer aborts the run without a verdict.
+ */
+@Requires({ System.getProperty("demo.mode") })
+class DemoSyncSpec extends Specification {
+
+    static final String DEMO = "https://tsp.demo.sk.ee/mid-api"
+    /** No run sends more than this, whatever the case list grows to. */
+    static final int HARD_BUDGET = 130
+    static final Path VERSION_RESOURCE = Path.of("src", "main", "resources", "demo-version.txt")
+    static final Path REPORT = Path.of("build", "reports", "demo-sync.txt")
+
+    def "DEMO answers as the fixtures say"() {
+        given:
+        boolean harvest = System.getProperty("demo.mode") == "harvest"
+        boolean full = harvest || System.getProperty("demo.scope") == "full"
+        String only = System.getProperty("demo.case")
+        def cases = DemoCase.all().findAll { only ? it.name == only || it.name == "version" : full || it.core }
+        int budget = cases.sum { it.maxRequests() } as int
+        assert budget <= HARD_BUDGET
+        def runner = new CaseRunner(DEMO, budget, 500)
+        def report = ["demoSync ${harvest ? 'harvest' : 'check'} (${full ? 'full' : 'core'}), ${cases.size()} cases, at most ${budget} requests"]
+
+        when:
+        Map<String, List<Map>> answers = [:]
+        try {
+            cases.each { answers[it.name] = runner.run(it, it.persona.onDemo) }
+        } catch (CaseRunner.Unavailable e) {
+            report << "DEMO unavailable after ${runner.used} requests: ${e.message}".toString()
+            write(report)
+            throw new TestAbortedException("DEMO unavailable, no verdict: ${e.message}")
+        }
+        String version = (answers.version[0].response.body as String).strip()
+        report << "${runner.used} requests sent; DEMO is ${version}".toString()
+
+        List<String> drift = []
+        if (harvest) {
+            try {
+                Fixtures.writeAll(answers, LocalDate.now().toString(), version, runner.persons)
+            } catch (Hygiene.Refused e) {
+                report << "HARVEST REFUSED: ${e.message}".toString()
+                write(report)
+                throw e
+            }
+            Files.writeString(VERSION_RESOURCE, version + "\n")
+            report << "fixtures rewritten under ${Fixtures.DIRECTORY}".toString()
+        } else {
+            String harvestedVersion = Files.readString(VERSION_RESOURCE).strip()
+            if (version != harvestedVersion) {
+                report << "note: the fixtures were harvested from ${harvestedVersion}".toString()
+            }
+            cases.findAll { !it.measurement }.each { demoCase ->
+                if (!Fixtures.exists(demoCase.name)) {
+                    drift << "${demoCase.name}: no fixture, harvest it".toString()
+                    return
+                }
+                def differences = Comparison.differences(Fixtures.read(demoCase.name), answers[demoCase.name], true)
+                if (differences) {
+                    drift << "${demoCase.name}:\n    ${differences.join('\n    ')}".toString()
+                }
+            }
+        }
+        cases.findAll { it.signed }.each {
+            if (answers[it.name].last().facts?.signature?.scheme == Crypto.NONE) {
+                drift << "${it.name}: the signature does not verify against the certificate".toString()
+            }
+        }
+        report.addAll(drift.empty ? ["no drift"] : ["DRIFT in ${drift.size()} cases:".toString()] + drift)
+        write(report)
+
+        then:
+        drift.empty
+    }
+
+    private static void write(List<String> report) {
+        Files.createDirectories(REPORT.parent)
+        Files.writeString(REPORT, report.join("\n") + "\n")
+        println report.join("\n")
+    }
+}

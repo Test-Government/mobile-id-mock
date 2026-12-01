@@ -1,0 +1,238 @@
+{
+    "case" : "authentication-ok-eidq2021e-sha256",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/authentication",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "93cSRnvwjUDaYV6W/mt+H4+l7cvIIRgNOnQRwWv0X8Q=",
+                    "hashType" : "SHA256",
+                    "language" : "ENG"
+                }
+            },
+            "response" : {
+                "status" : 200,
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
+            },
+            "elapsedMs" : 25,
+            "polls" : 1
+        },
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/authentication/session/{sessionID}?timeoutMs=20000"
+            },
+            "response" : {
+                "status" : 200,
+                "headers" : {
+                    "content-length" : [
+                        "1524"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"COMPLETE\",\"result\":\"OK\",\"signature\":{\"algorithm\":\"SHA256WithECEncryption\",\"value\":\"{signature}\"},\"cert\":\"{certificate}\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
+            },
+            "facts" : {
+                "certificate" : {
+                    "version" : 3,
+                    "serialNumberBytes" : 16,
+                    "signatureAlgorithm" : {
+                        "oid" : "1.2.840.10045.4.3.2",
+                        "name" : "SHA256withECDSA",
+                        "parameters" : "absent"
+                    },
+                    "issuer" : [
+                        {
+                            "type" : "2.5.4.6",
+                            "name" : "C",
+                            "encoding" : "PrintableString",
+                            "value" : "EE"
+                        },
+                        {
+                            "type" : "2.5.4.10",
+                            "name" : "O",
+                            "encoding" : "UTF8String",
+                            "value" : "SK ID Solutions AS"
+                        },
+                        {
+                            "type" : "2.5.4.97",
+                            "name" : "organizationIdentifier",
+                            "encoding" : "UTF8String",
+                            "value" : "NTREE-10747013"
+                        },
+                        {
+                            "type" : "2.5.4.3",
+                            "name" : "CN",
+                            "encoding" : "UTF8String",
+                            "value" : "TEST of SK ID Solutions EID-Q 2021E"
+                        }
+                    ],
+                    "validity" : {
+                        "seconds" : 158111999,
+                        "encoding" : [
+                            "UTCTime",
+                            "UTCTime"
+                        ]
+                    },
+                    "subject" : [
+                        {
+                            "type" : "2.5.4.6",
+                            "name" : "C",
+                            "encoding" : "PrintableString",
+                            "value" : "{country}"
+                        },
+                        {
+                            "type" : "2.5.4.3",
+                            "name" : "CN",
+                            "encoding" : "UTF8String",
+                            "value" : "{givenName},{surname}"
+                        },
+                        {
+                            "type" : "2.5.4.4",
+                            "name" : "SURNAME",
+                            "encoding" : "UTF8String",
+                            "value" : "{surname}"
+                        },
+                        {
+                            "type" : "2.5.4.42",
+                            "name" : "GIVENNAME",
+                            "encoding" : "UTF8String",
+                            "value" : "{givenName}"
+                        },
+                        {
+                            "type" : "2.5.4.5",
+                            "name" : "SERIALNUMBER",
+                            "encoding" : "PrintableString",
+                            "value" : "PNO{country}-{nationalIdentityNumber}"
+                        }
+                    ],
+                    "publicKey" : {
+                        "algorithm" : "EC",
+                        "curve" : "OID 1.2.840.10045.3.1.7"
+                    },
+                    "extensions" : [
+                        {
+                            "oid" : "2.5.29.19",
+                            "name" : "basicConstraints",
+                            "critical" : false,
+                            "der" : "3000",
+                            "value" : [ ]
+                        },
+                        {
+                            "oid" : "2.5.29.35",
+                            "name" : "authorityKeyIdentifier",
+                            "critical" : false,
+                            "value" : [
+                                {
+                                    "[0]" : "OCTET STRING {20 bytes}"
+                                }
+                            ]
+                        },
+                        {
+                            "oid" : "1.3.6.1.5.5.7.1.1",
+                            "name" : "authorityInfoAccess",
+                            "critical" : false,
+                            "der" : "3062303306082b060105050730028627687474703a2f2f632e736b2e65652f544553545f4549442d515f32303231452e6465722e637274302b06082b06010505073001861f687474703a2f2f6169612e64656d6f2e736b2e65652f656964713230323165",
+                            "value" : [
+                                [
+                                    "OID 1.3.6.1.5.5.7.48.2",
+                                    {
+                                        "[6]" : "http://c.sk.ee/TEST_EID-Q_2021E.der.crt"
+                                    }
+                                ],
+                                [
+                                    "OID 1.3.6.1.5.5.7.48.1",
+                                    {
+                                        "[6]" : "http://aia.demo.sk.ee/eidq2021e"
+                                    }
+                                ]
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.32",
+                            "name" : "certificatePolicies",
+                            "critical" : false,
+                            "der" : "306f3008060604008f7a0102306306092b06010401ce1f12013056305406082b06010505070201164868747470733a2f2f7777772e736b6964736f6c7574696f6e732e65752f7265736f75726365732f63657274696669636174696f6e2d70726163746963652d73746174656d656e742f",
+                            "value" : [
+                                [
+                                    "OID 0.4.0.2042.1.2"
+                                ],
+                                [
+                                    "OID 1.3.6.1.4.1.10015.18.1",
+                                    [
+                                        [
+                                            "OID 1.3.6.1.5.5.7.2.1",
+                                            "IA5String https://www.skidsolutions.eu/resources/certification-practice-statement/"
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.31",
+                            "name" : "cRLDistributionPoints",
+                            "critical" : false,
+                            "der" : "302b3029a027a0258623687474703a2f2f632e736b2e65652f746573745f6569642d715f32303231652e63726c",
+                            "value" : [
+                                [
+                                    {
+                                        "[0]" : {
+                                            "[0]" : {
+                                                "[6]" : "http://c.sk.ee/test_eid-q_2021e.crl"
+                                            }
+                                        }
+                                    }
+                                ]
+                            ]
+                        },
+                        {
+                            "oid" : "2.5.29.14",
+                            "name" : "subjectKeyIdentifier",
+                            "critical" : false,
+                            "value" : "OCTET STRING {20 bytes}"
+                        },
+                        {
+                            "oid" : "2.5.29.15",
+                            "name" : "keyUsage",
+                            "critical" : true,
+                            "der" : "03020780",
+                            "value" : [
+                                "digitalSignature"
+                            ]
+                        }
+                    ]
+                },
+                "signature" : {
+                    "bytes" : 64,
+                    "scheme" : "ECDSA over the submitted hash itself, value r || s"
+                }
+            },
+            "elapsedMs" : 2582,
+            "polls" : 1
+        }
+    ]
+}

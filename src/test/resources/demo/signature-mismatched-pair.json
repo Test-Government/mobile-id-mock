@@ -1,0 +1,63 @@
+{
+    "case" : "signature-mismatched-pair",
+    "form" : "raw",
+    "harvested" : "2026-11-27",
+    "demoVersion" : "Version: 2026.46.1. Built: 17.11.2026 12:30",
+    "exchanges" : [
+        {
+            "request" : {
+                "method" : "POST",
+                "path" : "/signature",
+                "body" : {
+                    "relyingPartyUUID" : "00000000-0000-0000-0000-000000000000",
+                    "relyingPartyName" : "DEMO",
+                    "phoneNumber" : "{phoneNumber}",
+                    "nationalIdentityNumber" : "{nationalIdentityNumber}",
+                    "hash" : "93cSRnvwjUDaYV6W/mt+H4+l7cvIIRgNOnQRwWv0X8Q=",
+                    "hashType" : "SHA256",
+                    "language" : "ENG"
+                }
+            },
+            "response" : {
+                "status" : 200,
+                "headers" : {
+                    "content-length" : [
+                        "52"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"sessionID\":\"{sessionID}\"}"
+            },
+            "elapsedMs" : 22,
+            "polls" : 1
+        },
+        {
+            "request" : {
+                "method" : "GET",
+                "path" : "/signature/session/{sessionID}?timeoutMs=20000"
+            },
+            "response" : {
+                "status" : 200,
+                "headers" : {
+                    "content-length" : [
+                        "120"
+                    ],
+                    "content-type" : [
+                        "application/json"
+                    ],
+                    "date" : [
+                        "{httpDate}"
+                    ]
+                },
+                "body" : "{\"state\":\"COMPLETE\",\"result\":\"NOT_MID_CLIENT\",\"time\":\"{time}\",\"traceId\":\"{traceId}\"}"
+            },
+            "elapsedMs" : 19,
+            "polls" : 1
+        }
+    ]
+}
