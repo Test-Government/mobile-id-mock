@@ -6,6 +6,9 @@ authentication with their status polls, and the version. Its answers are DEMO's 
 its own. Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
 package layout).
 
+For test environments only, never for production. A community project: not a product of SK ID
+Solutions and not endorsed by it or affiliated with it. Mobile-ID is SK ID Solutions' trademark.
+
 SK publishes no machine-readable specification for this API. The contract is three things together:
 the API document in `SK-EID/MID`, SK's `mid-rest-java-client`, and what DEMO answers. The build checks
 the mock against the last two: SK's client drives it, and its answers are compared with answers DEMO
