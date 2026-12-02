@@ -17,8 +17,8 @@ mock follows the document and not a fixture, or neither, [Known differences](#kn
 
 ## Stack
 
-Java 25 · Javalin · Jackson (reads request bodies, writes nothing) · Caffeine (in-memory sessions) ·
-Gradle. Tests: Spock + rest-assured. Signing uses the JDK's own providers.
+Java 25 · Javalin · Jackson (reads request bodies, writes nothing) · Gradle. Sessions are
+held in memory, in a map of the mock's own. Tests: Spock + rest-assured. Signing uses the JDK's own providers.
 
 Certificates aren't embedded: the mock fetches each user's leaves and keys at runtime from
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) (`PKI_BASE_URL`, issuing CA
@@ -360,7 +360,7 @@ never has a phone or identity number.
 | `RP_UUID`             | `00000000-0000-0000-0000-000000000000` | DEMO relying party UUID (case-sensitive) |
 | `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
 | `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
-| `SESSION_TTL_MINUTES` | `5`                                    | In-memory session retention              |
+| `SESSION_TTL_MINUTES` | `5`                                    | Minutes a session is kept in memory after it was created; lower it for a load test ([Sessions in memory](#sessions-in-memory)) |
 | `STOP_TIMEOUT_MS`     | `20000`                                | Time open requests get to finish when the mock is stopped |
 
 A variable that is not set, or is blank, is read from the Java system property of the same name
@@ -368,6 +368,29 @@ A variable that is not set, or is blank, is read from the Java system property o
 
 The addresses inside a certificate (issuer certificate, CRL, OCSP) are not the mock's to
 configure: they are set on the PKI. See [Three kinds of address](#three-kinds-of-address).
+
+### Sessions in memory
+
+A session is kept for `SESSION_TTL_MINUTES` from the moment it was created, whether or not it
+was polled, and the mock holds at most 10,000 sessions at a time. That number is fixed
+(`InMemorySessionStore.MAX_SESSIONS`): it keeps whoever can reach the mock from filling its
+memory with sessions.
+
+- **Which sessions go first.** A session created while 10,000 are held takes the place of the
+  oldest one, the one created longest ago. The newest session is never the one removed.
+- **What a client sees.** A status poll for a removed session is answered 404
+  `Session does not exist`, the same answer as for an expired session or an id that never
+  existed.
+- **The log line.** Sessions removed for the bound, not for their age, are reported in a `WARN`
+  line that begins with their number: `… session(s) removed before their retention was over,
+  the oldest first`. There is at most one such line in 10 seconds, so a burst makes one line and
+  not thousands. Expiry is not logged.
+- **Load tests.** The bound is reached by a client that creates sessions faster than
+  10,000 ÷ retention: 33 a second for the default of 5 minutes, 166 a second for 1 minute. From
+  then on the mock keeps the newest 10,000 sessions, so a session lives for 10,000 ÷ the rate of
+  creation: 10 seconds at 1,000 sessions a second. A load test that creates sessions faster than
+  that should lower `SESSION_TTL_MINUTES`, to `1` if its client has read every result within a
+  minute, and look for the line above in the log.
 
 ## Compared with DEMO
 
@@ -588,10 +611,10 @@ mock's own choice. These are all of them:
 - **At most 10,000 sessions at a time.** A session is kept for `SESSION_TTL_MINUTES`, and the
   store holds no more than 10,000 of them (`InMemorySessionStore.MAX_SESSIONS`, a fixed number and
   not a setting), so that whoever can reach the mock cannot fill its memory with sessions. Beyond
-  that number one session is dropped for every one created; which one is the cache's choice, not
-  necessarily the oldest, and it can be the new one. A poll for a dropped session is answered as
-  one for an unknown session, 404 (fixture `error-unknown-session`). What DEMO does with that many
-  open sessions is not known.
+  that number the oldest session is removed for every one created, never the new one, and the log
+  says so ([Sessions in memory](#sessions-in-memory)). A poll for a removed session is answered
+  as one for an unknown session, 404 (fixture `error-unknown-session`). What DEMO does with that
+  many open sessions is not known.
 - **Compression**: the mock never compresses an answer.
 - Whatever the HTTP server refuses before the application sees a request (a request line or a header
   it cannot parse) is the server's own answer, not the error body.
