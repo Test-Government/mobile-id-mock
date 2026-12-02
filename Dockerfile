@@ -15,6 +15,10 @@ RUN ./gradlew --no-daemon shadowJar \
 
 # --- runtime: a JRE and the jar. Nothing here needs a shell: the entry point is the JVM itself.
 FROM eclipse-temurin:25.0.5.1_2-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
+# The base image is pinned by digest and is rebuilt less often than Alpine publishes fixes: take
+# the fixed packages of its Alpine release at build time. The image is built once per commit and
+# passed on by digest, so what was scanned is what is published.
+RUN apk upgrade --no-cache
 COPY --from=build /mobile-id-mock.jar /app/mobile-id-mock.jar
 # The heap follows the container's memory limit. Set the variable to size it differently.
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
