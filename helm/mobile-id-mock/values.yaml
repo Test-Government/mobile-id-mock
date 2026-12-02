@@ -46,7 +46,11 @@ config:
   # -- Milliseconds from the creation of a session to its completion. A status poll waits
   # until then.
   COMPLETION_DELAY_MS: 1000
-  # -- Minutes a session is kept in memory.
+  # -- Minutes a session is kept in memory after it was created. The mock holds at most 10,000
+  # sessions, a fixed number: beyond it the oldest session is removed for every one created, a
+  # status poll for a removed session is answered 404 like one for an expired session, and the
+  # mock's log has a `WARN` line with the number removed, at most one in 10 seconds. A load test
+  # that creates more than 10,000 sessions within this time should lower it.
   SESSION_TTL_MINUTES: 5
   # -- Milliseconds open requests get to finish once the pod is told to stop. A status poll that
   # still waits when they are up is answered `RUNNING`. `terminationGracePeriodSeconds` has to

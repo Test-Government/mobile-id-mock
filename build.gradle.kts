@@ -25,7 +25,6 @@ dependencies {
     // patch is one the image scan (scripts/image-scan.sh) has no finding with a fix for.
     implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.8"))
     implementation("com.fasterxml.jackson.core:jackson-databind")
-    implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
     implementation("org.slf4j:slf4j-simple:2.0.16")
 
     // OpenAPI: spec generated at compile time from @OpenApi annotations, served + Swagger UI.

@@ -161,7 +161,7 @@ keys, also under `image`, `pki`, `config`, `service`, `serviceAccount`, `probes`
 | config.COMPLETION_DELAY_MS | int | `1000` | Milliseconds from the creation of a session to its completion. A status poll waits until then. |
 | config.RP_NAME | string | `"DEMO"` | The relying party name the mock accepts, in any letter case. |
 | config.RP_UUID | string | `"00000000-0000-0000-0000-000000000000"` | The relying party UUID the mock accepts, compared case-sensitively. |
-| config.SESSION_TTL_MINUTES | int | `5` | Minutes a session is kept in memory. |
+| config.SESSION_TTL_MINUTES | int | `5` | Minutes a session is kept in memory after it was created. The mock holds at most 10,000 sessions, a fixed number: beyond it the oldest session is removed for every one created, a status poll for a removed session is answered 404 like one for an expired session, and the mock's log has a `WARN` line with the number removed, at most one in 10 seconds. A load test that creates more than 10,000 sessions within this time should lower it. |
 | config.STOP_TIMEOUT_MS | int | `20000` | Milliseconds open requests get to finish once the pod is told to stop. A status poll that still waits when they are up is answered `RUNNING`. `terminationGracePeriodSeconds` has to cover it. |
 | extraEnv | list | `[]` | Further environment variables of the mock's container, as Kubernetes `env` entries (`name` with `value` or `valueFrom`): `JAVA_TOOL_OPTIONS`, or a variable of a later mock that the chart does not know yet. A name the chart sets itself is refused. |
 | extraVolumeMounts | list | `[]` | Extra volume mounts of the mock's container. |
