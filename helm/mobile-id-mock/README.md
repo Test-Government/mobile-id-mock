@@ -252,6 +252,7 @@ pod (`devbox run e2e`; it needs Docker).
   dashboard.
 - **No Ingress, NetworkPolicy, TLS, authentication or persistence.** The mock's only outgoing
   connection is to the PKI's management API.
-- **The test PKI is not part of the chart** and has no chart. It runs as root and writes to its
-  own file system, so it cannot run in a namespace that enforces "restricted".
+- **The test PKI is not part of the chart.** It has a chart of its own,
+  `oci://ghcr.io/test-government/charts/ee-eid-test-pki`, whose pod meets the "restricted"
+  profile as well.
 - [`CRITERIA.md`](CRITERIA.md) lists what the chart is held to and where it falls short.

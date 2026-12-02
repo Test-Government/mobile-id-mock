@@ -367,7 +367,7 @@ Then, in one pull request here:
 | Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
 | Closing publishing, or opening it again (`OK_FLOW`) | a pull request, whose own `e2e` run has to pass with the line it changes |
 | Repairing a failed publish | a re-run publishes nothing by rule, also when the job failed before the script started: a new commit, or the next version's tag |
-| Raising the test PKI image | its tags cannot be ordered by a tool |
+| Raising the test PKI (the chart version in `scripts/e2e.sh`, the image in `docker-compose.yml`) | the two change together, and the image's tags cannot be ordered by a tool |
 | Raising kind and its node image | the two change together, by a person, in one pull request |
 | The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
 
@@ -380,7 +380,7 @@ and nothing is published without it: while the switch is 0, `candidate` ends gre
 published nothing, and a tag fails. The switch is one line in one file, changed by a pull
 request whose own `e2e` run then has to pass.
 
-No commit of `main` has become a candidate so far. The test PKI image pinned for `e2e` has the
+No commit of `main` has become a candidate so far. The test PKI pinned for `e2e` has the
 Mobile-ID issuer, and the DEMO check has left a `match`. The README says what the first
 candidate still waits for ("Nothing is published yet"): a push to `main` whose `candidate` job
 gets to the gate while that match is fresh and about its fixtures and its probe, and the two
@@ -428,7 +428,7 @@ What has run:
   `ci / ci`, and with it the stop of the mock on a signal sent to the jar.
 - `devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows: an image
   built from the `Dockerfile`, the Grype scan of one platform, kind with the pinned node image,
-  the test PKI of `e2e/test-pki.yaml`, the namespace refusing a privileged pod, the chart
+  the test PKI from its own chart, the namespace refusing a privileged pod, the chart
   installed, `helm test`, the failure accounts, request validation, the `OK` flows (the chain
   verified and the OCSP answer verified and `good`, by `openssl`, which the run installed from
   `devbox.json`, and the run of `CertificateProfileSpec` against the PKI), upgrade, rollback,

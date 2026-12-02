@@ -143,9 +143,19 @@ printf '%s\n' "$kinds"
 
 # The manifests scripts/e2e.sh applies beside the chart cannot be applied here; their form can
 # be checked.
-step "kubeconform -strict, e2e/namespaces.yaml and e2e/test-pki.yaml"
+step "kubeconform -strict, e2e/namespaces.yaml"
 kubeconform -strict -summary -kubernetes-version "${kube_versions##* }" -cache build/chart/schemas \
-    e2e/namespaces.yaml e2e/test-pki.yaml
+    e2e/namespaces.yaml
+
+step "docker-compose.yml and scripts/e2e.sh run the test PKI of one commit"
+# The compose file pins the PKI's image (sha-<commit> and a digest), the script the PKI's chart
+# (x.y.z-dev.<time>.g<commit>), which brings the image of its own commit.
+compose_commit=$(sed -n 's|^ *image: ghcr.io/test-government/ee-eid-test-pki:sha-\([a-f0-9]\{7\}\)@sha256:[a-f0-9]\{64\}$|\1|p' docker-compose.yml)
+e2e_commit=$(sed -n 's|^pki_chart_version=[0-9.]*-dev\.[0-9]\{14\}\.g\([a-f0-9]\{7\}\)$|\1|p' scripts/e2e.sh)
+[ -n "$compose_commit" ] || fail "docker-compose.yml does not pin the PKI image as sha-<commit>@sha256:<digest>"
+[ -n "$e2e_commit" ] || fail "scripts/e2e.sh does not name a build of the PKI chart (pki_chart_version)"
+[ "$compose_commit" = "$e2e_commit" ] || fail "docker-compose.yml runs the PKI of $compose_commit and scripts/e2e.sh that of $e2e_commit"
+printf 'both: %s\n' "$compose_commit"
 
 step "helm unittest"
 helm unittest --strict "$chart"
