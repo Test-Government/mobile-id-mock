@@ -1,0 +1,19 @@
+# Values of the ee-eid-test-pki chart for scripts/e2e.sh, which installs it into the namespace
+# `pki` in the version the script names. The chart brings its image, by tag and digest. Not a
+# way to run the PKI anywhere else: it keeps what it issues in the pod and loses it with the pod.
+
+# The Service's name: the mock is given http://eid-test-pki.pki.svc:8082 (e2e/values.yaml), and
+# the PKI writes http://eid-test-pki.pki.svc:8080 and :8081 into every certificate it issues,
+# for a relying party anywhere in this cluster (the chart's default for urls.*).
+fullnameOverride: eid-test-pki
+service:
+  # The mock calls port 8082 inside the cluster. The node ports are for the script on the host
+  # (e2e/kind-cluster.yaml publishes them on loopback).
+  type: NodePort
+  nodePorts:
+    http: 31080
+    ocsp: 31081
+    management: 31082
+tests:
+  # The script asks the PKI itself; the chart's `helm test` pod is not rendered.
+  enabled: false

@@ -28,9 +28,6 @@
   "lockFileMaintenance": {
     "enabled": true
   },
-  "kubernetes": {
-    "managerFilePatterns": ["/^e2e/test-pki\\.yaml$/"]
-  },
   "customManagers": [
     {
       "description": "The devbox CLI that the workflows' own jobs install (devbox-version of devbox-install-action). Only the version: the sha256-checksum beside it is not something Renovate can look up.",

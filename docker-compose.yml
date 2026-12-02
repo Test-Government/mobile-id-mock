@@ -13,7 +13,7 @@ services:
   # The service name is the mock's default host for the PKI (PKI_BASE_URL) and, below, the host
   # written into certificates.
   eid-test-pki:
-    image: ghcr.io/test-government/ee-eid-test-pki:sha-793692d@sha256:388ae33ae15dc0faa6ef9d96be38991127e8683c5b9a074edca615d43e24324a
+    image: ghcr.io/test-government/ee-eid-test-pki:sha-9d69af2@sha256:2a57d3ddde8b2c025469f064073d464de2263166cc6913af2b729c0cd21a948a
     environment:
       # Written by the PKI into every certificate it issues: where the issuer's certificate and
       # CRL (8080) and the OCSP responder (8081) are. Whoever VALIDATES a certificate has to reach

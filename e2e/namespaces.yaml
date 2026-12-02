@@ -14,12 +14,12 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: latest
 ---
-# The test PKI runs as root and writes to its own file system, so its namespace cannot enforce
-# "restricted". That is the PKI image's property and stays out of the mock's chart.
+# The test PKI, from its own chart (e2e/pki-values.yaml). Its pod meets the profile as well, so
+# this namespace enforces it too.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: pki
   labels:
-    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest

@@ -18,7 +18,7 @@ nodes:
         hostPort: 18080
         listenAddress: 127.0.0.1
         protocol: TCP
-      # The test PKI (e2e/test-pki.yaml): OCSP, the management API, CA certificates and CRLs.
+      # The test PKI (e2e/pki-values.yaml): OCSP, the management API, CA certificates and CRLs.
       # Called by the script's checks of the certificate, after the OK flows.
       - containerPort: 31081
         hostPort: 18081

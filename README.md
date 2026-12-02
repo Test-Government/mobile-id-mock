@@ -202,7 +202,7 @@ The `OK` flows are a certificate, a signature and an authentication of account 0
 checks of the certificate behind them: its chain under the PKI's CA and root, the answer of the
 OCSP responder it names, and the profile of a PKI leaf against DEMO's (`CertificateProfileSpec`).
 They are switched by `OK_FLOW` in [`scripts/ok-flow.sh`](scripts/ok-flow.sh), which is 1, and
-they need the test PKI of [`e2e/test-pki.yaml`](e2e/test-pki.yaml) to have the Mobile-ID issuer:
+they need the test PKI the script installs (`pki_chart_version`) to have the Mobile-ID issuer:
 with an image that lacks it the run fails at the first of them.
 
 ## Pipeline and releases
@@ -234,9 +234,10 @@ published unless API, signing and certificates are shown to match SK's DEMO, and
    nothing outside that file can leave them out. At 0 the script leaves them out, a push to
    `main` ends green having published nothing, and a release tag fails: the setting for a time
    without a test PKI that issues Mobile-ID certificates.
-2. `docker-compose.yml` and `e2e/test-pki.yaml` have to pin, by tag and digest, an image of
+2. `docker-compose.yml` (the image, by tag and digest) and `scripts/e2e.sh` (the chart,
+   `pki_chart_version`) have to pin a build of
    [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) that has a Mobile-ID
-   issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile. With an image that lacks
+   issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile. With a build that lacks
    them the `e2e` check fails at the first `OK` flow, on the pull request and on `main`.
 3. The scheduled DEMO check has a `match` for the fixtures of the commit, reached by the probe
    of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check has
@@ -542,7 +543,7 @@ without a verdict ends like one that matched.
 - **On kind only.** `scripts/e2e.sh` builds the image and
   installs the chart on a kind cluster, where the image starts under the chart's security
   settings. Its `OK` flows and its checks of the certificate are part of every run, with the
-  test PKI image of `e2e/test-pki.yaml`. What the chart itself lacks is in its
+  test PKI of `scripts/e2e.sh`. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions are in the memory of the process: a second instance behind the same

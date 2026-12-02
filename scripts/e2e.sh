@@ -3,8 +3,8 @@
 # curl, jq and, for the OK flows, openssl come from devbox.json.
 #
 # It builds the image from the Dockerfile, scans it for known vulnerabilities
-# (scripts/image-scan.sh), creates a kind cluster, runs ee-eid-test-pki in it
-# (e2e/test-pki.yaml), installs the chart into a namespace that enforces the Pod Security
+# (scripts/image-scan.sh), creates a kind cluster, installs ee-eid-test-pki in it from its
+# published chart (pki_chart_version below, e2e/pki-values.yaml), installs the mock's chart into a namespace that enforces the Pod Security
 # "restricted" profile, and then asks the mock from outside the pod, through a node port.
 #
 # The image it builds is for the machine's own platform and is loaded into the node under the
@@ -15,7 +15,7 @@
 #                   profile). The default is OK_FLOW in scripts/ok-flow.sh, which is 1: they
 #                   run, and the variable cannot switch them off, because publishing rests on
 #                   them. It matters only while that file says 0, when it switches them on for
-#                   one run. They need the test PKI of e2e/test-pki.yaml to have the Mobile-ID
+#                   one run. They need the test PKI of pki_chart_version to have the Mobile-ID
 #                   issuer the chart names (pki.ca): with an image that lacks it the mock
 #                   answers 500 wherever a certificate is needed, and the run fails there.
 #   E2E_CHART       a packaged chart (scripts/chart-package.sh) in place of helm/mobile-id-mock.
@@ -54,6 +54,12 @@ else
     [ -z "$E2E_PULL_SECRET_FILE" ] || { printf 'e2e: FAILED: E2E_PULL_SECRET_FILE is read only with E2E_CHART\n' >&2; exit 1; }
     chart=helm/mobile-id-mock
 fi
+# The test PKI: the chart of ee-eid-test-pki, which runs the image of the same commit by tag
+# and digest. docker-compose.yml pins that image; `devbox run ci` fails when the two name
+# different commits (scripts/chart.sh). A newer PKI is a new version here and the image of its
+# commit there.
+pki_chart=oci://ghcr.io/test-government/charts/ee-eid-test-pki
+pki_chart_version=0.1.0-dev.20261202132519.g9d69af2
 pull_secret=e2e-pull
 release=mid
 namespace=mid
@@ -248,8 +254,11 @@ fi
 
 step "the namespaces and the test PKI"
 kubectl apply --filename e2e/namespaces.yaml
-kubectl apply --filename e2e/test-pki.yaml
+helm install pki "$pki_chart" --version "$pki_chart_version" --namespace pki \
+    --values e2e/pki-values.yaml --wait --timeout 300s
 kubectl --namespace pki rollout status deployment/eid-test-pki --timeout 300s
+printf 'the test PKI runs %s\n' "$(kubectl --namespace pki get deployment eid-test-pki \
+    --output 'jsonpath={.spec.template.spec.containers[0].image}')"
 
 step "the namespace refuses a pod that breaks the restricted profile"
 # The control for what follows: the mock's pod and the helm test pod are created in this
@@ -441,7 +450,7 @@ delay=$(kubectl --namespace "$namespace" get deployment "$deployment" \
 step "the test PKI stopped: the mock answers 500 with its fixed body and stays live"
 kubectl --namespace pki scale deployment/eid-test-pki --replicas 0
 attempts=0
-while [ -n "$(kubectl --namespace pki get pods --selector app.kubernetes.io/name=eid-test-pki --output name)" ]; do
+while [ -n "$(kubectl --namespace pki get pods --selector app.kubernetes.io/name=ee-eid-test-pki --output name)" ]; do
     attempts=$((attempts + 1))
     [ "$attempts" -le 60 ] || fail "the PKI's pod is still there after two minutes"
     sleep 2

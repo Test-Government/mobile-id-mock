@@ -5,7 +5,7 @@
 # OK_FLOW=1: scripts/e2e.sh runs the `OK` flows of the deployed mock and the checks of the
 #            certificate behind them (its chain to the PKI's root, OCSP, DEMO's profile) on
 #            every pull request and every push, and they cannot be switched off from outside;
-#            scripts/publish.sh publishes. The test PKI of e2e/test-pki.yaml and
+#            scripts/publish.sh publishes. The test PKI of scripts/e2e.sh and
 #            docker-compose.yml has to have the Mobile-ID issuer the mock asks for (PKI_CA):
 #            with an image that lacks it the mock answers 500 where a certificate is needed,
 #            and the e2e run fails at the first `OK` flow.
