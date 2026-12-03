@@ -31,7 +31,8 @@ yaml_value() {
 }
 
 step "version and appVersion are the mock's version"
-# x.y.z-SNAPSHOT between releases, x.y.z in a release commit, nothing else (scripts/version.sh).
+# x.y.z-SNAPSHOT and nothing else (scripts/version.sh): a release gets its number from the
+# workflow, not from a file.
 gradle_version=$(sh scripts/version.sh project)
 chart_version=$(yaml_value "$chart/Chart.yaml" version)
 app_version=$(yaml_value "$chart/Chart.yaml" appVersion)
@@ -228,17 +229,17 @@ done
 cat build/chart/package/files.txt
 
 step "a published package runs the image it was built with, by digest"
-# What scripts/publish.sh does with a real build, here with made-up ones: a build of main and a
-# release. The script itself checks what the package's defaults render.
+# What scripts/publish.sh does with a real release, here with a made-up one. The script itself
+# checks what the package's defaults render.
 rm -rf build/chart/published
-sh scripts/chart-package.sh 9.9.9-dev.20260101000000.g0a1b2c3 sha-0a1b2c3 \
-    sha256:0000000000000000000000000000000000000000000000000000000000000000 build/chart/published
-sh scripts/chart-package.sh 9.9.9 '' \
+sh scripts/chart-package.sh 9.9.9 \
     sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published
-if sh scripts/chart-package.sh 9.9.9-SNAPSHOT '' \
-    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published 2> /dev/null; then
-    fail "a package of a -SNAPSHOT version was made: nothing is published under one"
-fi
+for refused in 9.9.9-SNAPSHOT 9.9.9-dev.20260101000000.g0a1b2c3; do
+    if sh scripts/chart-package.sh "$refused" \
+        sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published 2> /dev/null; then
+        fail "a package of the version $refused was made: nothing is published under one that is no release's"
+    fi
+done
 tar -xzOf build/chart/published/mobile-id-mock-9.9.9.tgz mobile-id-mock/README.md | grep -q '^Chart version 9.9.9, ' \
     || fail "the README in the package does not carry the package's version"
 

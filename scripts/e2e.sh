@@ -401,7 +401,7 @@ if [ "$E2E_OK_FLOW" = 1 ]; then
     # Gradle runs the wrapper's jar, every plugin and every test dependency as programs of that
     # process. Nothing is lost by it: the comparison asks the PKI for a leaf and reads the
     # fixtures, so it says nothing about the chart or the image, and the `e2e` job of the same
-    # run (publish.yml: read-only token, no E2E_CHART, `candidate` needs it) has made it for
+    # run (publish.yml: read-only token, no E2E_CHART, `release` needs it) has made it for
     # this commit. scripts/publish-test.sh fails when a Gradle call here is not inside
     # `if [ -z "$E2E_CHART" ]; then`.
     if [ -z "$E2E_CHART" ]; then

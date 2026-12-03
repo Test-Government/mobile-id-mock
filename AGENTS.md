@@ -2,7 +2,7 @@
 
 A mock of SK's Mobile-ID REST API for local use and CI. `README.md` says what it answers, how it is
 configured and how it is compared with SK's DEMO service. How a change gets in (pull requests,
-commit subjects, who merges and who tags) is the organisation's `CONTRIBUTING.md`, in
+commit subjects, who merges) is the organisation's `CONTRIBUTING.md`, in
 [Test-Government/.github](https://github.com/Test-Government/.github).
 
 ## Build and test
@@ -31,10 +31,13 @@ without Docker cannot run it; say so, do not claim it.
 
 Both report on a pull request (`ci / ci`, `e2e / ci`) and are meant to be required checks.
 Neither is required today: that is made so in the organisation's tofu, after each has reported
-once. On `main` publishing waits for both. `docs/pipeline.md` has the whole pipeline; read it
-before changing a script it names. **Nothing behind the DEMO gate has run**, and the last section
-of that page says what has: a claim that a candidate, a publish, a release, a Renovate run or
-any other step it lists as never done works is a claim nobody has checked.
+once. On `main` publishing waits for both, and **a merge to `main` is a release**: the push
+that passes is published under the next version, and the workflow makes the tag
+(`docs/releasing.md`). So a pull request is what a consumer gets, under its title.
+`docs/pipeline.md` has the whole pipeline; read it before changing a script it names. **No
+release has run**, and the last section of that page says what has: a claim that the choice of
+a version, the git tag, the GitHub release, a Renovate run or any other step it lists as never
+done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
@@ -71,7 +74,8 @@ make a build pass.
   is shared with everyone who integrates Mobile-ID.
 - **Never run `scripts/publish.sh`, and never weaken what stands before it**: the switch
   (`scripts/ok-flow.sh`), the DEMO gate (`scripts/drift-gate.sh`), "only this repository",
-  "only the first attempt of a push", "the tag `sha-<commit>` last", "never write a tag twice".
+  "only the first attempt of a push to `main`", "one run at a time", "the image tag after the
+  scan and the install, the git tag after the image tag", "never write a tag or a version twice".
   A change to one of them says in its pull request why publishing is still safe, and
   `docs/pipeline.md` changes with it.
 - **A change under `demo/` in the tests closes publishing** until a run of the DEMO check has
@@ -90,13 +94,15 @@ make a build pass.
   their own. Nothing of the kind is committed.
 - **Files say what is true now.** History goes in the commit message. `README.md` changes in the
   same commit as the behaviour it describes.
-- A person pushes changes under `.github/workflows/`, merges and tags.
+- A person pushes changes under `.github/workflows/` and merges. Nobody tags: the publishing
+  workflow makes the tag `vx.y.z`, and no other tag is made.
 - **An action is pinned by the commit of a release tag**, with the tag as a comment. Look the
   commit up (`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`), or take it from
   the organisation's shared job; never write one from memory. `devbox run ci` refuses an
   unpinned action (zizmor).
-- **The version changes only as `docs/releasing.md` says**: `x.y.z-SNAPSHOT` between releases,
-  `x.y.z` in a release commit, in `build.gradle.kts` and `Chart.yaml` together.
+- **The version changes only as `docs/releasing.md` says**: it is `x.y.z-SNAPSHOT` in
+  `build.gradle.kts` and `Chart.yaml`, always and in both, and a pull request changes it only
+  to raise the minor or the major version. No file carries a release's version.
 
 ## The chart
 
@@ -129,7 +135,7 @@ file here, cite it (`refs/README.md` says how). The build does not need it.
 | A check every change has to pass | `scripts/ci.sh`; for the chart `scripts/chart.sh`; on a cluster `scripts/e2e.sh` |
 | A step of a workflow | a script under `scripts/`, called in one line; the workflow file holds triggers, permissions and pinned actions |
 | How the pipeline works, what it proves, what it has never done | `docs/pipeline.md` |
-| Versions, what is published under which name, how to release | `docs/releasing.md` |
+| Versions, what is published under which name, how the minor or major version is raised | `docs/releasing.md` |
 | A dependency update's lane | `renovate.json` |
 | How the mock is deployed on Kubernetes | `helm/mobile-id-mock/`, its README and `CRITERIA.md` |
 | A decision that would otherwise be argued again | `docs/adr/`, one file each (its `README.md` has the format) |

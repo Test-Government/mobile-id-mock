@@ -1,74 +1,97 @@
 # Versions and releases
 
-How a version is set, what is published under which name, and how an owner releases. The
-pipeline around it is in [pipeline.md](pipeline.md); the decision and its alternative in
-[ADR 0009](adr/0009-candidates-from-main-releases-by-tag.md).
+How a version is set, what is published under which name, and what a person does. The pipeline
+around it is in [pipeline.md](pipeline.md); the decision and its alternatives in
+[ADR 0011](adr/0011-a-merge-to-main-is-a-release.md).
 
-**Nothing has been published yet** ([pipeline.md](pipeline.md#nothing-is-published-yet)).
-This page describes what happens from the first candidate on.
+**A merge to `main` is a release.** Every push to `main` that passes `ci`, `e2e` and the DEMO
+gate is published under the next version, and the workflow makes the tag. Nobody tags, and no
+tag starts anything.
 
 ## The version
 
 One version, in three places that a gate holds equal (`scripts/chart.sh`): `version` in
 `build.gradle.kts`, and `version` and `appVersion` in `helm/mobile-id-mock/Chart.yaml`.
 
-- Between releases it is `x.y.z-SNAPSHOT`: the version the next release will have.
-- In the commit that is released it is `x.y.z`.
-- No other form is accepted (`scripts/version.sh`).
+- In the files it is `x.y.z-SNAPSHOT`, always. No other form is accepted
+  (`scripts/version.sh`), and no commit carries a release's version.
+- The file gives `x.y` and the lowest `z`. A release is the lowest `x.y.n`, with `n` at least
+  `z`, that is **free**: there is no git tag `vx.y.n`, no image tag `vx.y.n` and no chart
+  `x.y.n`. The publishing job finds it (`scripts/publish.sh`, "the version").
+- So with `0.1.0-SNAPSHOT` in the files the releases are `0.1.0`, `0.1.1`, `0.1.2`, …, one per
+  push that passes, and the files do not change.
+- A number is used once. A run that failed after it pushed an image tag or a chart has used its
+  number up, and the next push takes the next one: `v0.1.4` after `v0.1.2` means that a run for
+  `0.1.3` failed on the way. Nothing is written a second time.
 
 `x.y.z` follows [SemVer](https://semver.org) for what a consumer relies on: the API the mock
 answers, its environment variables, the chart's values keys. A removed or renamed values key or
-variable is a major change; while the version is `0.y.z`, it is a minor one.
+variable is a major change; while the version is `0.y.z`, it is a minor one. The workflow only
+counts `z`: **whoever merges a change that is more than a patch raises the version in the same
+pull request** ([below](#raising-the-minor-or-the-major-version)).
 
 ## What is published
 
-| | Image `ghcr.io/test-government/mobile-id-mock` | Chart `oci://ghcr.io/test-government/charts/mobile-id-mock` |
-|---|---|---|
-| Every commit of `main` that passed everything (a candidate) | `sha-<7 digits of the commit>`, written last | `x.y.z-dev.<commit time, UTC>.g<7 digits of the commit>`, default image: that digest |
-| A release | `vx.y.z`, the same digest as the candidate of the tagged commit | `x.y.z`, default image: `vx.y.z` at that digest |
+For every push to `main` that passes everything:
 
-- A chart `x.y.z-dev.…` is a SemVer pre-release of `x.y.z`: it sorts below the release it leads
-  to, and a later commit sorts above an earlier one. Helm shows pre-releases only with `--devel`
-  or an exact `--version`.
-- No `latest`, no `v1`, no `v1.2`. The pipeline refuses to write a tag or a chart version
-  twice.
-- A candidate exists when the tag `sha-<commit>` does. The image is pushed by digest, without a
-  tag, scanned, and installed on kind from the chart that runs it; that chart is pushed; and only
-  then does the digest get the tag ([pipeline.md](pipeline.md#what-a-candidate-is-step-by-step)).
-- A release is not built. The tag `vx.y.z` is put on the digest under `sha-<commit>`, and only
-  if the chart `x.y.z-dev.…` of that commit exists and runs that digest.
-- A tag that exists is never moved, and "exists" is asked strictly: a registry that does not
-  answer "there is no such manifest" has not said that the tag is free, and the job ends.
-- The image's label `org.opencontainers.image.version` therefore reads `x.y.z-dev.…` also under
-  the tag `vx.y.z`. The release notes are what ties `vx.y.z` to its digest.
+| | Name |
+|---|---|
+| Image | `ghcr.io/test-government/mobile-id-mock:vx.y.z`, for linux/amd64 and linux/arm64. Pin it with its digest: `…:vx.y.z@sha256:…` |
+| Chart | `oci://ghcr.io/test-government/charts/mobile-id-mock` version `x.y.z`; its default image is `vx.y.z` at that digest |
+| Git tag | `vx.y.z`, on the commit that was built |
+| GitHub release | `vx.y.z`, published: the image with its digest, the chart, the commit, DEMO's version line, and GitHub's list of the pull requests merged since the release before |
+
+- No `latest`, no `v1`, no `v1.2`, no tag named after a commit.
+- A tag that exists is never moved and a chart version never replaced, and "exists" is asked
+  strictly: a registry that does not answer "there is no such manifest" has not said that a
+  name is free, and the job ends.
+- The git tag is made after image and chart exist and can be pulled without a login, so a git
+  tag always has both ([pipeline.md](pipeline.md#what-a-release-is-step-by-step)). The other
+  way round is possible, after a run that failed at its last steps: an image tag or a chart
+  without a git tag and without a GitHub release. No release names it; do not use it.
+- The image's label `org.opencontainers.image.version` is `x.y.z`.
 - Not signed, no SBOM, no provenance attestation. Pin the digest.
+- The registry also holds builds named `sha-<commit>` (image) and `0.1.0-dev.…` (chart): the
+  form in which `main` was published before the first release.
 
-## Releasing
+## What a person does
 
-An owner does this; an agent can prepare the two pull requests.
+**Merge.** That is the release. Read the pull request's title before merging: it is the line
+of the release notes.
 
-1. **`main` is green and has a candidate** for its head: the summary of the `publish` run says
-   "Published a candidate". A green run that says "Nothing was published" has none.
-2. **The release commit.** A pull request with one commit, `build: release x.y.z`, that removes
-   `-SNAPSHOT` in `build.gradle.kts` and sets `version` and `appVersion` in `Chart.yaml`, with
-   the chart's README regenerated (`devbox run -- helm-docs --chart-search-root helm`). Merge it
-   and wait for its `publish` run on `main`: that run makes the candidate the release will be.
-3. **The tag.** On that merged commit: `git tag vx.y.z <commit> && git push origin vx.y.z`. The
-   job `release` checks that the tag is on `main` and equals the version, passes the DEMO gate,
-   takes the digest under `sha-<commit>`, holds it to the candidate's chart, scans both of its
-   platforms once more, tags the digest, pushes chart `x.y.z` and drafts the GitHub release. A
-   DEMO gate that refuses fails this job: a tag asked for a release there cannot be.
-4. **The release notes.** The draft has the image, the digest, the chart and the commit. Write
-   what changed for a relying party and which values keys were added, renamed or removed, then
-   publish the draft.
-5. **The next version.** A pull request with one commit, `build: start x.y.(z+1)-SNAPSHOT`,
-   before anything else is merged. Until it is in, `candidate` fails on `main`: its builds would
-   be `x.y.z-dev.…`, below a release that exists.
+**Look at the run.** The summary of the `publish` run on `main` says "Released `vx.y.z`", or
+"Nothing was published" with the reason (the switch is closed, or the DEMO gate refused), or
+the run is red. A commit whose run published nothing is not released later by itself: the next
+push to `main` that passes releases `main` as it is then, that commit included.
 
-If the job `release` fails: it writes nothing twice and a re-run publishes nothing, so a
-release that failed half-way is finished by hand or abandoned. Release the next patch version
-from a commit that has a candidate; say in its notes what happened to the one before.
+**Nothing more.** The words of a release can be edited on GitHub afterwards; the tag, the image
+and the chart cannot.
 
-The tag never comes first. A tag on a commit whose version is `x.y.z-SNAPSHOT`, or on a commit
-that is not on `main`, or whose candidate does not exist (no tag `sha-<commit>`, or no chart of
-that commit that runs its digest), releases nothing.
+### Raising the minor or the major version
+
+A pull request that sets the version in `build.gradle.kts` and `version` and `appVersion` in
+`Chart.yaml` to the new line with patch 0, for example `0.2.0-SNAPSHOT`, with the chart's README
+regenerated (`devbox run -- helm-docs --chart-search-root helm`). It is the pull request that
+brings the change the new version stands for, or one of its own before it. Its merge is release
+`0.2.0`, and the pushes after it are `0.2.1`, `0.2.2`, ….
+
+The version in the files only rises. Set back to a line that has releases, the next release
+would be that line's next free patch, published after and marked "latest" above a higher
+version.
+
+### When a release fails
+
+A re-run publishes nothing, by rule, and a number that a failed run left something under is
+not used again. Repair what failed and merge: the next push to `main` is the next version. If
+nothing in the repository has to change (a registry that did not answer), the next merge of
+anything releases.
+
+## What has to exist on GitHub
+
+- **The tag ruleset lets the workflow create a tag**: `workflow_creates_tags = true` for this
+  repository in the organisation's tofu (`Test-Government/.github`,
+  `tofu/github/variables.tf`), applied by an owner. Without it the job fails at the git tag,
+  after image and chart are published, and every push uses up a number. Moving and deleting a
+  tag stay with owners.
+- **Both packages on ghcr.io are public.** A new package may come out private; the job then
+  fails with a message that names it, before any tag.

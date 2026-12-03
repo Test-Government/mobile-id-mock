@@ -112,7 +112,7 @@ was seen to do.
   listens, whether or not the PKI is there: point a probe at it.
 - A build from the `Dockerfile` carries no labels; the publishing workflow adds them
   (`org.opencontainers.image.*`: title, description, source, url, revision, version, created,
-  licenses). No image is published yet: see [Nothing is published yet](#nothing-is-published-yet).
+  licenses). What is published and under which name: [Pipeline and releases](#pipeline-and-releases).
 
 ## Run with the test PKI
 
@@ -215,29 +215,33 @@ with an image that lacks it the run fails at the first of them.
 comparison with DEMO and the gate it puts before publishing, what a green run on `main`
 entitles somebody to roll out, how a dependency update travels from Renovate's pull request to
 a release, what stays manual, and what has not happened even once.
-[`docs/releasing.md`](docs/releasing.md) has the versions and how an owner releases.
+[`docs/releasing.md`](docs/releasing.md) has the versions and what is published under which
+name.
 
-In short: every commit of `main` that passes `ci`, `e2e` and the DEMO gate is published as a
-candidate, image
-`ghcr.io/test-government/mobile-id-mock:sha-<7 digits of the commit>` and a chart
-`x.y.z-dev.…` at `oci://ghcr.io/test-government/charts/mobile-id-mock` that runs it by digest.
-The tag is written last, after that digest was scanned and installed on kind from that chart.
-An owner's tag `vx.y.z` gives that same digest the tag `vx.y.z`, without a build, and publishes
-chart `x.y.z`. There is no `latest`. Nothing is signed.
+In short: **a merge to `main` is a release.** Every push to `main` that passes `ci`, `e2e` and
+the DEMO gate is published under the next version `x.y.z`: image
+`ghcr.io/test-government/mobile-id-mock:vx.y.z`, to be pinned with its digest, and chart
+`x.y.z` at `oci://ghcr.io/test-government/charts/mobile-id-mock`, which runs that image by
+digest. The digest is scanned and installed on kind from that chart before it gets its tag;
+the workflow then makes the git tag `vx.y.z` and the GitHub release. The files keep
+`x.y.z-SNAPSHOT`; a person raises the minor or the major version by a pull request. There is
+no `latest`. Nothing is signed.
 
-### Nothing is published yet
+### What stands before a release
 
-**No image and no chart has been published.** The rule of this mock is that nothing is
+**No release has been made.** The registry holds builds of `main` named by their commit (image
+`sha-<commit>`, chart `0.1.0-dev.…`) and no version. The rule of this mock is that nothing is
 published unless API, signing and certificates are shown to match SK's DEMO, and a push to
-`main` is held to all three before it publishes. What stands before the first candidate:
+`main` is held to all three before it publishes. What a push to `main` needs to become a
+release:
 
 1. The switch, `OK_FLOW` in [`scripts/ok-flow.sh`](scripts/ok-flow.sh), is 1. With it
    `scripts/e2e.sh` runs the `OK` flows for signing and authentication on every pull request
    and every push, with the certificate under the PKI's CA and root, OCSP `good`, and the
    profile of a PKI leaf equal to DEMO's (`CertificateProfileSpec`, run and not skipped), and
-   nothing outside that file can leave them out. At 0 the script leaves them out, a push to
-   `main` ends green having published nothing, and a release tag fails: the setting for a time
-   without a test PKI that issues Mobile-ID certificates.
+   nothing outside that file can leave them out. At 0 the script leaves them out and a push to
+   `main` ends green having published nothing: the setting for a time without a test PKI that
+   issues Mobile-ID certificates.
 2. `docker-compose.yml` (the image, by tag and digest) and `scripts/e2e.sh` (the chart,
    `pki_chart_version`) have to pin a build of
    [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) that has a Mobile-ID
@@ -245,13 +249,15 @@ published unless API, signing and certificates are shown to match SK's DEMO, and
    them the `e2e` check fails at the first `OK` flow, on the pull request and on `main`.
 3. The scheduled DEMO check has a `match` for the fixtures of the commit, reached by the probe
    of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check has
-   run once, started by hand, and left a `match`; no `candidate` has read it. The one
-   `candidate` that got to the gate did so before that run, and was refused.
+   run once, started by hand, and left a `match`.
 4. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
    (`Test-Government/.github`) once each has reported, not by a click. They are not required
    today.
-5. After the first push, an owner makes the two packages on ghcr.io public. That push fails
-   with a message that names them and publishes no candidate; the next one does.
+5. Both packages on ghcr.io are public. While one is private a push fails with a message that
+   names it, before any tag.
+6. The organisation's tag ruleset lets the workflow create a tag: `workflow_creates_tags` for
+   this repository in the same tofu. Without it a push fails at the git tag, after image and
+   chart are published.
 
 ## API
 
@@ -578,13 +584,13 @@ without a verdict ends like one that matched.
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
 - **No way to add users** beyond the 22 accounts.
-- **No published image or chart**: [Nothing is published yet](#nothing-is-published-yet). `devbox run ci`
+- **No release**: [What stands before a release](#what-stands-before-a-release). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
-- **Nothing behind the DEMO gate has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md)
-  the two checks have run, `devbox run ci` and `devbox run e2e`, on pull requests and on
-  `main`; the DEMO check once, started by hand; and `candidate` as far as the DEMO gate, which
-  refused. No candidate, no publish, no release, no Renovate run. The list is at the end of
-  that page.
+- **No release has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) the two
+  checks have run, `devbox run ci` and `devbox run e2e`, on pull requests and on `main`; the
+  DEMO check once, started by hand; and the publishing job as far as the tag on the image's
+  digest. The choice of a version, the git tag, the GitHub release and any Renovate run have
+  not. The list is at the end of that page.
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
 - **The DEMO check has run once, and not on its schedule.** A run started by hand called DEMO
