@@ -571,3 +571,48 @@ tests:
           path: spec.template.spec.containers[0].volumeMounts
           content: {name: extra, mountPath: /extra, readOnly: true}
       - equal: {path: "spec.template.spec.volumes[0].name", value: tmp}
+
+  - it: has no Prometheus annotation by default
+    asserts:
+      - notExists: {path: spec.template.metadata.annotations}
+
+  - it: marks the pod for a Prometheus that reads annotations
+    set:
+      metrics.podAnnotations.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            prometheus.io/scrape: "true"
+            prometheus.io/port: "8080"
+            prometheus.io/path: /metrics
+
+  - it: keeps the pod's other annotations beside the Prometheus ones
+    set:
+      metrics.podAnnotations.enabled: true
+      podAnnotations:
+        example.invalid/note: mock
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            example.invalid/note: mock
+            prometheus.io/scrape: "true"
+            prometheus.io/port: "8080"
+            prometheus.io/path: /metrics
+
+  - it: refuses a Prometheus annotation in podAnnotations while the chart sets them
+    set:
+      metrics.podAnnotations.enabled: true
+      podAnnotations:
+        prometheus.io/port: "9090"
+    asserts:
+      - failedTemplate:
+          errorPattern: "podAnnotations must not set prometheus.io/port while metrics.podAnnotations.enabled is true"
+
+  - it: refuses an unknown key under metrics.podAnnotations
+    set:
+      metrics.podAnnotations.port: 9090
+    asserts:
+      - failedTemplate:
+          errorPattern: "podAnnotations.*additional properties 'port'"

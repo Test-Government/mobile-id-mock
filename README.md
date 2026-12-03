@@ -18,7 +18,8 @@ mock follows the document and not a fixture, or neither, [Known differences](#kn
 ## Stack
 
 Java 25 · Javalin · Jackson (reads request bodies, writes nothing) · Gradle. Sessions are
-held in memory, in a map of the mock's own. Tests: Spock + rest-assured. Signing uses the JDK's own providers.
+held in memory, in a map of the mock's own. Metrics: Micrometer, in the Prometheus text format.
+Tests: Spock + rest-assured. Signing uses the JDK's own providers.
 
 Certificates aren't embedded: the mock fetches each user's leaves and keys at runtime from
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) (`PKI_BASE_URL`, issuing CA
@@ -181,7 +182,10 @@ first request needs a certificate.
 [`helm/mobile-id-mock`](helm/mobile-id-mock/README.md) is a Helm chart for the mock: one pod, a
 Service, the configuration above as values. Its README has the values, what the chart needs (a
 test PKI, whose address is the one required value) and what it cannot do: the mock keeps its
-sessions in memory, so it runs as one pod and a rollout ends every open session.
+sessions in memory, so it runs as one pod and a rollout ends every open session. Two values,
+both off by default, have a Prometheus scrape the mock's [metrics](#metrics):
+`metrics.serviceMonitor.enabled` for the Prometheus Operator and `metrics.podAnnotations.enabled`
+for a Prometheus that reads `prometheus.io/` annotations.
 
 ```bash
 helm install mid ./helm/mobile-id-mock --set pki.baseUrl=http://<pki service>.<namespace>.svc:8082
@@ -195,8 +199,8 @@ finding with a published fix fails; what was accepted, until when and why is in
 [kind](https://kind.sigs.k8s.io/) cluster, runs the test PKI beside the chart ([`e2e/`](e2e)),
 installs the chart into a namespace that enforces the Pod Security "restricted" profile, runs
 `helm test`, and then asks the mock through a node port: health and version, one session per
-failure account, request validation, the `OK` flows, an upgrade and a rollback, and the PKI
-stopped. It needs a Docker daemon; the `e2e` workflow runs it on every pull request.
+failure account, request validation, the `OK` flows, an upgrade and a rollback, the PKI
+stopped, and the metrics of that. It needs a Docker daemon; the `e2e` workflow runs it on every pull request.
 
 The `OK` flows are a certificate, a signature and an authentication of account 01, and the
 checks of the certificate behind them: its chain under the PKI's CA and root, the answer of the
@@ -286,6 +290,30 @@ On `SIGTERM` or `SIGINT` (`docker stop`, a pod that is replaced, Ctrl-C) the moc
 Whoever stops the mock has to leave it `STOP_TIMEOUT_MS` and a few seconds: `docker stop
 --time 30`, and in the chart `terminationGracePeriodSeconds`, which refuses less. The sessions
 are gone with the process either way. With no request open the mock ends at once.
+
+### Metrics
+
+`GET /metrics`, on the port that serves everything else, answers the mock's own numbers in the
+Prometheus text format (`metrics/MockMetrics`). It is always on, needs no setting and asks for
+no credential, like the rest of the mock. The names and labels are the ones the other
+Test-Government mocks use where they measure the same thing, so one dashboard reads all of them.
+
+| Metric | Labels | What it says |
+| --- | --- | --- |
+| `http_server_requests_seconds` (histogram) | `method`, `uri`, `status` | Every answered request and how long it took. `uri` is the route (`/mid-api/signature/session/{sessionId}`), never a concrete path, and `NOT_FOUND` for a request that matched no route (a 404 or 405 of the server). A status poll is counted with the time it was held open, so its latency is the wait, not the mock's work |
+| `mock_sessions_live` (gauge) | | Sessions the mock holds: created and not yet past `SESSION_TTL_MINUTES`, complete or not. At most 10,000 |
+| `mock_sessions_evicted_total` (counter) | | Sessions removed before their retention was over because the store was at its bound ([Sessions in memory](#sessions-in-memory)). Anything above 0 means status polls were answered 404 for sessions the mock had created |
+| `mock_status_polls_open` (gauge) | | Status polls waiting for their session to complete or their `timeoutMs` to pass |
+| `mock_pki_requests_seconds` (histogram) | `operation`, `outcome` | The mock's requests to ee-eid-test-pki: `operation` is `fetch` (the PKCS#12 of a leaf) or `issue`; `outcome` is `success` (an answer the mock goes on with, the 404 of a leaf that is not issued yet included), `timeout` (`PKI_TIMEOUT_MS`) or `error` (any other answer, or no connection). A leaf is asked for once per identity and kept, so these stop growing once every account of a run has been used |
+| `process_cpu_seconds_total`, `process_resident_memory_bytes` | | CPU time and resident memory of the process |
+| `jvm_memory_used_bytes`, `jvm_gc_pause_seconds`, `jvm_threads_live_threads`, … | Micrometer's | Micrometer's JVM, process and system meters under their usual names: heap and non-heap by pool, garbage collection, threads, classes, file descriptors, uptime, CPU usage |
+
+Both histograms have the buckets 5, 10, 25, 50, 100, 250, 500 ms, 1, 2.5, 5, 10, 30 and 60 s.
+
+A scrape is not traffic of the mock: it is not in `http_server_requests_seconds` and not in the
+access log. `/health` is in both. During the [stop](#stopping) a scrape is answered 503 like
+any other request. The resident memory is read from `/proc` and has no value where there is
+none. The chart can tell a Prometheus to scrape the mock: [On Kubernetes](#on-kubernetes).
 
 The signature is made over the submitted hash itself, never hashed again: ECDSA with the value as
 `r || s` (64 bytes for P-256) for an EC key, PKCS#1 v1.5 over the DigestInfo for an RSA key.
@@ -384,7 +412,9 @@ memory with sessions.
 - **The log line.** Sessions removed for the bound, not for their age, are reported in a `WARN`
   line that begins with their number: `… session(s) removed before their retention was over,
   the oldest first`. There is at most one such line in 10 seconds, so a burst makes one line and
-  not thousands. Expiry is not logged.
+  not thousands. Expiry is not logged. The same removals are the counter
+  `mock_sessions_evicted_total` ([Metrics](#metrics)), and `mock_sessions_live` says how full
+  the store is.
 - **Load tests.** The bound is reached by a client that creates sessions faster than
   10,000 ÷ retention: 33 a second for the default of 5 minutes, 166 a second for 1 minute. From
   then on the mock keeps the newest 10,000 sessions, so a session lives for 10,000 ÷ the rate of
@@ -578,6 +608,8 @@ Where no fixture holds DEMO's answer, or DEMO does not always give the same one,
 mock's own choice. These are all of them:
 
 - **A path that is no route**: 404 with `{"error":"Not found",…}`. So is a path in other letter case.
+- **`/metrics`**, like `/health`, `/openapi.json` and `/docs`, is the mock's own, outside `/mid-api`:
+  on the mock it is answered ([Metrics](#metrics)), and what DEMO answers there is not known.
 - **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and no `Allow` header.
   That is DEMO's answer to `GET /certificate` (fixture `error-certificate-method-not-allowed`); for
   every other path and method it is assumed.

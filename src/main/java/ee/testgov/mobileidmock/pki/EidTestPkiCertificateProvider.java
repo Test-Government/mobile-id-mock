@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.IntPredicate;
 
 /**
  * {@link CertificateProvider} backed by the {@code ee-eid-test-pki} management API.
@@ -43,11 +44,18 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
     private final String ca;
     private final Duration timeout;
     private final HttpClient http;
+    private final PkiRequests requests;
     private final Map<String, CertAndKey> leaves = new ConcurrentHashMap<>();
     private final Map<String, Lock> identityLocks = new ConcurrentHashMap<>();
 
     /** @param timeout for connecting to the PKI and, separately, for each of its answers */
     public EidTestPkiCertificateProvider(String baseUrl, String ca, Duration timeout) {
+        this(baseUrl, ca, timeout, PkiRequests.NONE);
+    }
+
+    /** @param requests is told of every request to the PKI, its outcome and how long it took */
+    public EidTestPkiCertificateProvider(String baseUrl, String ca, Duration timeout, PkiRequests requests) {
+        this.requests = requests;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.ca = ca;
         this.timeout = timeout;
@@ -108,7 +116,8 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
-        HttpResponse<String> response = send(request, "POST " + path, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = send(request, "POST " + path, HttpResponse.BodyHandlers.ofString(),
+                PkiRequests.ISSUE, status -> status == 201);
         if (response.statusCode() == 404) {
             throw new PkiException("ee-eid-test-pki at " + baseUrl + " has no issuing CA " + ca + said(response.body()));
         }
@@ -125,7 +134,7 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         URI uri = URI.create(baseUrl + "/cas/" + ca + "/leaves/" + code + "/" + type.path()
                 + ".p12?password=" + P12_PASSWORD + "&country=" + country);
         HttpResponse<byte[]> response = send(HttpRequest.newBuilder(uri).timeout(timeout).GET().build(), described,
-                HttpResponse.BodyHandlers.ofByteArray());
+                HttpResponse.BodyHandlers.ofByteArray(), PkiRequests.FETCH, status -> status == 200 || status == 404);
         if (response.statusCode() == 404) {
             return null;
         }
@@ -166,10 +175,22 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         return line.isEmpty() ? "" : ": " + (line.length() > 200 ? line.substring(0, 200) + "..." : line);
     }
 
-    private <T> HttpResponse<T> send(HttpRequest request, String described, HttpResponse.BodyHandler<T> handler) {
+    /**
+     * @param operation what the request is to {@link PkiRequests}
+     * @param expected  the statuses the mock goes on with: any other answer is counted as an error
+     */
+    private <T> HttpResponse<T> send(HttpRequest request, String described, HttpResponse.BodyHandler<T> handler,
+                                     String operation, IntPredicate expected) {
+        long started = System.nanoTime();
+        String outcome = PkiRequests.ERROR;
         try {
-            return http.send(request, handler);
+            HttpResponse<T> response = http.send(request, handler);
+            if (expected.test(response.statusCode())) {
+                outcome = PkiRequests.SUCCESS;
+            }
+            return response;
         } catch (HttpTimeoutException e) {
+            outcome = PkiRequests.TIMEOUT;
             throw new PkiException("ee-eid-test-pki at " + baseUrl + " did not answer " + described + " within "
                     + timeout.toMillis() + " ms", e);
         } catch (ConnectException e) {
@@ -179,6 +200,8 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new PkiException("interrupted while waiting for ee-eid-test-pki at " + baseUrl + " (" + described + ")", e);
+        } finally {
+            requests.requested(operation, outcome, System.nanoTime() - started);
         }
     }
 }

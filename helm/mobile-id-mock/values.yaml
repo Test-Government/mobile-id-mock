@@ -1,5 +1,5 @@
 # The sections are fixed so that a later value has a place without a rename: names, image,
-# the mock's configuration, service, probes, resources, security, placement, pass-throughs, tests.
+# the mock's configuration, service, metrics, probes, resources, security, placement, pass-throughs, tests.
 # Every default is the mock's own default (README of the repository, "Configuration").
 
 # -- Replaces the chart name in object names and labels.
@@ -85,6 +85,28 @@ serviceAccount:
   # -- Annotations of the created ServiceAccount.
   annotations: {}
 
+# The mock always serves its metrics, in the Prometheus text format, at `/metrics` of the port
+# that serves everything else. These two switches tell a Prometheus to collect them; both are off
+# by default, and either works alone.
+metrics:
+  serviceMonitor:
+    # -- Render a ServiceMonitor (`monitoring.coreos.com/v1`) that selects the mock's Service: for
+    # a cluster with the Prometheus Operator. Without that custom resource type in the cluster the
+    # installation fails; use `metrics.podAnnotations` there.
+    enabled: false
+    # -- How often Prometheus scrapes, for example `15s`. Empty: that Prometheus's own interval.
+    interval: ""
+    # -- How long one scrape may take, for example `10s`. Empty: that Prometheus's own timeout.
+    scrapeTimeout: ""
+    # -- Extra labels of the ServiceMonitor: the ones the Prometheus selects its monitors by,
+    # for example `release: <name of the Prometheus release>`.
+    labels: {}
+  podAnnotations:
+    # -- Put `prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path` on the mock's
+    # pod: for a Prometheus that finds its targets by these annotations, where there is no
+    # ServiceMonitor type.
+    enabled: false
+
 probes:
   # -- The path all three probes call on the container's port. The mock answers it as soon as
   # it listens, with or without the PKI.
@@ -141,7 +163,8 @@ tmp:
 # its open status polls.
 terminationGracePeriodSeconds: 30
 
-# -- Annotations of the mock's pod.
+# -- Annotations of the mock's pod. With `metrics.podAnnotations.enabled` the three
+# `prometheus.io/` keys are the chart's, and one of them here is refused.
 podAnnotations: {}
 # -- Extra labels of the mock's pod and the `helm test` pod.
 podLabels: {}

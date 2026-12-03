@@ -27,6 +27,7 @@ import java.util.function.LongSupplier;
  *     does a constant amount of work for each session it removes.</li>
  * <li><b>Memory.</b> Expired sessions are removed by the next save or find, not by a timer. A
  *     store that is not used keeps what it holds, at most the bound, until then.</li>
+ * <li><b>Count.</b> {@link #live()} and {@link #evicted()} are what the mock's metrics report.</li>
  * <li><b>Log.</b> Sessions removed for the bound, not for their age, are counted and reported in
  *     one {@code WARN} line at most every {@link #REPORT_INTERVAL}: the first at once, the rest
  *     by a later save or find.</li>
@@ -59,6 +60,8 @@ public final class InMemorySessionStore implements SessionStore {
     private final LinkedHashMap<String, Entry> sessions = new LinkedHashMap<>();
     /** Sessions removed for the bound since the last log line. Under {@link #lock}. */
     private long unreported;
+    /** Sessions removed for the bound since the store was made. Under {@link #lock}. */
+    private long evicted;
     private long lastReportNanos;
     private boolean reported;
 
@@ -95,6 +98,7 @@ public final class InMemorySessionStore implements SessionStore {
                 oldest.next();
                 oldest.remove();
                 unreported++;
+                evicted++;
             }
             sessions.put(session.sessionId(), new Entry(session, now));
             report = report(now);
@@ -130,6 +134,27 @@ public final class InMemorySessionStore implements SessionStore {
         lock.lock();
         try {
             return sessions.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The number of sessions that are still found: what has expired is removed first. */
+    public int live() {
+        lock.lock();
+        try {
+            removeExpired(nanoClock.getAsLong());
+            return sessions.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** The number of sessions removed for the bound, not for their age, since the store was made. */
+    public long evicted() {
+        lock.lock();
+        try {
+            return evicted;
         } finally {
             lock.unlock();
         }

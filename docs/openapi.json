@@ -28,6 +28,24 @@
         }
       }
     },
+    "/metrics" : {
+      "get" : {
+        "tags" : [ "Metrics" ],
+        "summary" : "The mock's metrics in the Prometheus text format",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "text/plain" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/mid-api/authentication" : {
       "post" : {
         "tags" : [ "Authentication" ],

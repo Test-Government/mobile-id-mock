@@ -31,6 +31,15 @@ service:
   nodePort: 30080
   annotations:
     example.invalid/note: mock
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+    labels:
+      release: example-prometheus
+  podAnnotations:
+    enabled: true
 serviceAccount:
   name: mid-mock-account
   annotations:

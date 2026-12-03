@@ -1,0 +1,26 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+# For the Prometheus Operator: scrape the mock's metrics through its Service. The type is not
+# part of Kubernetes; a cluster without it refuses this object (metrics.podAnnotations instead).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "mobile-id-mock.fullname" . }}
+  labels:
+    {{- include "mobile-id-mock.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "mobile-id-mock.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: {{ include "mobile-id-mock.metricsPath" . }}
+      {{- with .Values.metrics.serviceMonitor.interval }}
+      interval: {{ . }}
+      {{- end }}
+      {{- with .Values.metrics.serviceMonitor.scrapeTimeout }}
+      scrapeTimeout: {{ . }}
+      {{- end }}
+{{- end }}

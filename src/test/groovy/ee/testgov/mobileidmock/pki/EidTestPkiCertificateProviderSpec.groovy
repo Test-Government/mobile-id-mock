@@ -29,6 +29,8 @@ class EidTestPkiCertificateProviderSpec extends Specification {
     List<String> fetches = new CopyOnWriteArrayList<>()
     /** Makes every answer of the PKI this slow. */
     long delayMs = 0
+    /** The provider's requests as it reported them: operation and outcome. */
+    List<List<String>> measured = new CopyOnWriteArrayList<>()
 
     def cleanup() { pki?.stop() }
 
@@ -61,7 +63,48 @@ class EidTestPkiCertificateProviderSpec extends Specification {
                 }
             }
         }.start(0)
-        new EidTestPkiCertificateProvider("http://localhost:${pki.port()}/", ca, timeout)
+        new EidTestPkiCertificateProvider("http://localhost:${pki.port()}/", ca, timeout,
+                { String operation, String outcome, long nanos -> measured << [operation, outcome] } as PkiRequests)
+    }
+
+    def "every request to the PKI is measured with what it was and how it ended"() {
+        given:
+        def provider = provider()
+
+        when: "a leaf the PKI does not have yet"
+        provider.forIdentity("EE", CODE, LeafType.SIGN, NAME)
+
+        then: "404 to the fetch is an answer the mock goes on with"
+        measured == [["fetch", "success"], ["issue", "success"], ["fetch", "success"]]
+
+        when: "a leaf the mock holds"
+        provider.forIdentity("EE", CODE, LeafType.SIGN, NAME)
+
+        then:
+        measured.size() == 3
+    }
+
+    def "a request the PKI does not answer in time is measured as a timeout, a refusal as an error"() {
+        given:
+        def slow = provider(CA, Duration.ofMillis(300))
+        delayMs = 2000
+
+        when:
+        slow.forIdentity("EE", CODE, LeafType.SIGN, NAME)
+
+        then:
+        thrown(PkiException)
+        measured == [["fetch", "timeout"]]
+
+        when: "a CA the PKI does not have: the fetch is 404, the issue is refused"
+        pki.stop()
+        measured.clear()
+        delayMs = 0
+        provider("no-such-ca").forIdentity("EE", CODE, LeafType.SIGN, NAME)
+
+        then:
+        thrown(PkiException)
+        measured == [["fetch", "success"], ["issue", "error"]]
     }
 
     def "a leaf the PKI has is fetched and nothing is issued"() {

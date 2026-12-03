@@ -469,6 +469,27 @@ health
 session_result signature 07 USER_CANCELLED
 pod_is_sound "without the PKI"
 
+step "/metrics has counted what this pod was asked, the failed request to the PKI included"
+# Before the restart below: the counts are the pod's own and start again with it.
+request GET "$mid/metrics"
+expect_status 200 "/metrics"
+for series in \
+    'http_server_requests_seconds_count\{method="POST",status="500",uri="/mid-api/certificate"\} [1-9]' \
+    'http_server_requests_seconds_bucket\{method="GET",status="200",uri="/mid-api/signature/session/\{sessionId\}",le="\+Inf"\} [1-9]' \
+    'mock_pki_requests_seconds_count\{operation="fetch",outcome="(error|timeout)"\} [1-9]' \
+    'mock_sessions_live [1-9]' \
+    'mock_sessions_evicted_total 0' \
+    'mock_status_polls_open 0' \
+    'process_cpu_seconds_total [0-9]' \
+    'process_resident_memory_bytes [1-9]' \
+    'jvm_memory_used_bytes\{'; do
+    grep -Eq "^$series" "$work/body" || { cat "$work/body" >&2; fail "/metrics has no sample $series"; }
+    printf 'found: %s\n' "$series"
+done
+if grep -F 'uri="/metrics"' "$work/body"; then
+    fail "the scrape is counted as a request of the mock"
+fi
+
 step "the test PKI back, the mock restarted after it"
 kubectl --namespace pki scale deployment/eid-test-pki --replicas 1
 kubectl --namespace pki rollout status deployment/eid-test-pki --timeout 300s
