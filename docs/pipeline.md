@@ -381,11 +381,14 @@ owner's `tofu apply`, not by clicks (a setting changed in the UI is reverted by 
 
 1. `ci / ci` and `e2e / ci` have each reported on a pull request of this repository. Then, in
    `tofu/github/variables.tf`, this repository's entry becomes
-   `mobile-id-mock = { required_checks = ["ci / ci", "e2e / ci"] }`. A check that is required
+   `mobile-id-mock = { required_approvals = 1, required_checks = ["ci / ci", "e2e / ci"] }`. A check that is required
    before it has ever reported leaves every pull request unmergeable.
 2. The repository allows auto-merge: `allow_auto_merge = true` on this repository in the same
    tofu. The repository's resource does not set it today.
-3. No approving review is required (`required_approvals` stays 0), or nothing merges by itself.
+3. One approving review is required (`required_approvals = 1`): a merge here is a release, and
+   nobody lands their own pull request. A pull request of the automerge lane therefore merges by
+   itself only after an approval that is not Renovate's own: a person's, or that of a reviewer
+   identity the organisation would first have to add.
 4. `CONTRIBUTING.md` there says that changes are merged by an organisation owner. It gets the
    sentence that GitHub merges Renovate's pull requests of the automerge lane once the required
    checks are green.
