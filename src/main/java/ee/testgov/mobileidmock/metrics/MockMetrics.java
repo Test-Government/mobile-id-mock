@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.ToDoubleFunction;
 
@@ -50,6 +51,12 @@ public final class MockMetrics implements PkiRequests, AutoCloseable {
     /** The {@code uri} of a request that matched no route: a path a caller made up is in no label. */
     public static final String NO_ROUTE = "NOT_FOUND";
 
+    /** The {@code method} of a request whose method is none of {@link #METHODS}: a token a caller made up is in no label. */
+    public static final String OTHER_METHOD = "OTHER";
+
+    private static final Set<String> METHODS = Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE");
+    private static final String[] PKI_OPERATIONS = {"fetch", "issue"};
+    private static final String[] PKI_OUTCOMES = {"success", "error", "timeout"};
     private static final String HTTP_REQUESTS = "http.server.requests";
     private static final String PKI_REQUESTS = "mock.pki.requests";
 
@@ -91,6 +98,20 @@ public final class MockMetrics implements PkiRequests, AutoCloseable {
                 .baseUnit("bytes")
                 .description("Resident memory of the process (VmRSS); NaN where /proc does not say")
                 .register(registry);
+        // Every series of the PKI's requests is there from the start, at 0: the first error of a run
+        // is then an increase, not a series that appears at 1.
+        for (String operation : PKI_OPERATIONS) {
+            for (String outcome : PKI_OUTCOMES) {
+                pkiTimer(operation, outcome);
+            }
+        }
+    }
+
+    private Timer pkiTimer(String operation, String outcome) {
+        return Timer.builder(PKI_REQUESTS)
+                .description("Requests of the mock to ee-eid-test-pki")
+                .tags("operation", operation, "outcome", outcome)
+                .register(registry);
     }
 
     /** {@code mock_sessions_live}: the sessions the store holds and still finds. */
@@ -114,19 +135,19 @@ public final class MockMetrics implements PkiRequests, AutoCloseable {
                 .register(registry);
     }
 
-    /** One answered request. {@code uri} is a route or {@link #NO_ROUTE}, never a concrete path. */
+    /**
+     * One answered request. {@code uri} is a route or {@link #NO_ROUTE}, never a concrete path;
+     * {@code method} is one of the HTTP methods or {@link #OTHER_METHOD}.
+     */
     public void request(String method, String uri, int status, double millis) {
-        registry.timer(HTTP_REQUESTS, "method", method, "uri", uri, "status", Integer.toString(status))
+        String known = METHODS.contains(method) ? method : OTHER_METHOD;
+        registry.timer(HTTP_REQUESTS, "method", known, "uri", uri, "status", Integer.toString(status))
                 .record(Math.round(millis * 1e6), TimeUnit.NANOSECONDS);
     }
 
     @Override
     public void requested(String operation, String outcome, long nanos) {
-        Timer.builder(PKI_REQUESTS)
-                .description("Requests of the mock to ee-eid-test-pki")
-                .tags("operation", operation, "outcome", outcome)
-                .register(registry)
-                .record(nanos, TimeUnit.NANOSECONDS);
+        pkiTimer(operation, outcome).record(nanos, TimeUnit.NANOSECONDS);
     }
 
     /** What a scrape is answered. */

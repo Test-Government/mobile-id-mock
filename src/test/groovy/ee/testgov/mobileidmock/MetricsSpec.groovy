@@ -91,6 +91,35 @@ class MetricsSpec extends MockSpec {
         sample(text, 'http_server_requests_seconds_count{method="GET",status="405",uri="NOT_FOUND"}') == 1
     }
 
+    def "the method label is the request line's method: a method override a caller wrote is in no label"() {
+        given:
+        startMock()
+        http().header("X-HTTP-Method-Override", "MADEUPVERB").get("/health")
+        http().get("/health")
+
+        when:
+        def text = eventually { it.contains('http_server_requests_seconds_count{method="GET",status="200",uri="/health"}') }.body().asString()
+
+        then:
+        !text.contains("MADEUPVERB")
+        (text =~ /method="([^"]+)"/).collect { it[1] }.toSet() == ["GET"].toSet()
+    }
+
+    def "every series of the requests to the PKI is there before the first request, at 0"() {
+        given:
+        startMock()
+
+        when:
+        def text = http().get("/metrics").body().asString()
+
+        then:
+        ["fetch", "issue"].every { operation ->
+            ["success", "error", "timeout"].every { outcome ->
+                sample(text, 'mock_pki_requests_seconds_count{operation="' + operation + '",outcome="' + outcome + '"}') == 0
+            }
+        }
+    }
+
     def "a scrape is not a request of the mock: not in the request metrics and not in the access log"() {
         given:
         startMock()
