@@ -14,6 +14,7 @@ import ee.testgov.mobileidmock.http.SessionStatusRoutes;
 import ee.testgov.mobileidmock.http.SignatureRoutes;
 import ee.testgov.mobileidmock.http.UnauthorizedException;
 import ee.testgov.mobileidmock.http.VersionRoutes;
+import ee.testgov.mobileidmock.metrics.MockMetrics;
 import ee.testgov.mobileidmock.outcome.OutcomeEngine;
 import ee.testgov.mobileidmock.outcome.TestAccounts;
 import ee.testgov.mobileidmock.pki.CertificateProvider;
@@ -73,13 +74,22 @@ public final class Application {
      * Its {@code stop()} is the graceful one: {@link GracefulStop} runs before the server stops.
      */
     public static Javalin create(MockConfig config) {
-        return create(config, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout()));
+        MockMetrics metrics = new MockMetrics();
+        return create(config, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout(), metrics), metrics);
     }
 
     /** Overload allowing a substitute {@link CertificateProvider} (used by tests). */
     public static Javalin create(MockConfig config, CertificateProvider certificateProvider) {
-        SessionService sessions = new SessionService(new InMemorySessionStore(config.sessionTtl()), config,
+        return create(config, certificateProvider, new MockMetrics());
+    }
+
+    private static Javalin create(MockConfig config, CertificateProvider certificateProvider, MockMetrics metrics) {
+        InMemorySessionStore store = new InMemorySessionStore(config.sessionTtl());
+        SessionService sessions = new SessionService(store, config,
                 new OutcomeEngine(new TestAccounts()), certificateProvider, new Signer());
+        metrics.sessionsLive(store, InMemorySessionStore::live);
+        metrics.sessionsEvicted(store, InMemorySessionStore::evicted);
+        metrics.statusPollsOpen(sessions, SessionService::openPolls);
 
         OpenRequests openRequests = new OpenRequests();
         AtomicReference<Server> jettyServer = new AtomicReference<>();
@@ -92,6 +102,7 @@ public final class Application {
                 jettyServer.set(jetty);
             });
             cfg.events.serverStopping(() -> GracefulStop.run(jettyServer.get(), openRequests, sessions, config.stopTimeout()));
+            cfg.events.serverStopped(metrics::close);
 
             cfg.startup.showJavalinBanner = false;
             cfg.startup.showOldJavalinVersionWarning = false;
@@ -102,10 +113,17 @@ public final class Application {
             // An answer is its bytes, whatever the caller accepts: no Content-Encoding.
             cfg.http.compressionStrategy = CompressionStrategy.NONE;
 
-            // Access log: one line per interaction, keyed by matched route template rather than the
-            // concrete path, so a session id never repeats in it.
+            // Access log and request metrics: one line and one observation per interaction, keyed by
+            // matched route template rather than the concrete path, so a session id never repeats in
+            // either. A scrape is neither logged nor counted: it is not traffic of the mock, and it
+            // would be the steadiest line of both.
             cfg.requestLogger.http((ctx, ms) -> {
-                log.info("{} {} -> {} ({} ms)", ctx.method(), route(ctx), ctx.statusCode(), Math.round(ms));
+                String route = matchedRoute(ctx);
+                if (MockMetrics.PATH.equals(route)) {
+                    return;
+                }
+                metrics.request(ctx.method().name(), route == null ? MockMetrics.NO_ROUTE : route, ctx.statusCode(), ms);
+                log.info("{} {} -> {} ({} ms)", ctx.method(), route == null ? ctx.path() : route, ctx.statusCode(), Math.round(ms));
             });
 
             // A configured port of 0 means "bind a random free port" (used by tests); document the
@@ -159,6 +177,8 @@ public final class Application {
             cfg.routes.get("/health", Application::health);
             cfg.routes.head("/health", Application::health);
 
+            cfg.routes.get(MockMetrics.PATH, ctx -> metrics(ctx, metrics));
+
             VersionRoutes.register(cfg.routes);
             CertificateRoutes.register(cfg.routes, sessions);
             SignatureRoutes.register(cfg.routes, sessions);
@@ -176,13 +196,26 @@ public final class Application {
         };
     }
 
-    /** The matched route template, or the concrete path of a request that matched none: {@code ctx.endpoint()} throws for it. */
+    /** The matched route template, or the concrete path of a request that matched none. */
     private static String route(Context ctx) {
+        String route = matchedRoute(ctx);
+        return route == null ? ctx.path() : route;
+    }
+
+    /** The matched route template, or {@code null} for a request that matched none: {@code ctx.endpoint()} throws for it. */
+    private static String matchedRoute(Context ctx) {
         try {
             return ctx.endpoint().path;
         } catch (RuntimeException e) {
-            return ctx.path();
+            return null;
         }
+    }
+
+    @OpenApi(summary = "The mock's metrics in the Prometheus text format", path = "/metrics", methods = HttpMethod.GET, tags = "Metrics",
+            responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = String.class, mimeType = "text/plain")))
+    private static void metrics(Context ctx, MockMetrics metrics) {
+        ctx.contentType(MockMetrics.CONTENT_TYPE);
+        ctx.result(metrics.scrape());
     }
 
     @OpenApi(summary = "Liveness probe", path = "/health", methods = HttpMethod.GET, tags = "Health",

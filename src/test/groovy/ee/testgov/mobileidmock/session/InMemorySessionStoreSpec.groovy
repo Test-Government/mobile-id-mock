@@ -1,5 +1,6 @@
 package ee.testgov.mobileidmock.session
 
+import ee.testgov.mobileidmock.metrics.MockMetrics
 import spock.lang.Specification
 
 import java.time.Duration
@@ -68,6 +69,34 @@ class InMemorySessionStoreSpec extends Specification {
         old.take(5).every { store.find(it) == Optional.empty() }
         old.drop(5).every { store.find(it).isPresent() }
         store.size() == BOUND
+    }
+
+    def "what the metrics read: the sessions removed for the bound are counted, the expired ones are not live"() {
+        given:
+        def metrics = new MockMetrics()
+        metrics.sessionsLive(store, { it.live() })
+        metrics.sessionsEvicted(store, { it.evicted() })
+
+        when: "a full store and three more"
+        ids(1..BOUND + 3).each { save(it) }
+
+        then:
+        store.evicted() == 3
+        store.live() == BOUND
+        metrics.scrape().contains("\nmock_sessions_evicted_total 3.0\n")
+        metrics.scrape().contains("\nmock_sessions_live ${BOUND}.0\n")
+
+        when: "all of them expire"
+        pass(TTL)
+
+        then: "none is live, and none of them counts as removed for the bound"
+        store.live() == 0
+        store.evicted() == 3
+        metrics.scrape().contains("\nmock_sessions_evicted_total 3.0\n")
+        metrics.scrape().contains("\nmock_sessions_live 0.0\n")
+
+        cleanup:
+        metrics?.close()
     }
 
     def "a session is found until its retention is over, and not after"() {

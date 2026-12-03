@@ -121,6 +121,35 @@ The port the container listens on (PORT). Fixed: the Service port is the one to 
 {{- end }}
 
 {{/*
+The path of the mock's metrics (MockMetrics.PATH). Fixed, like the port.
+*/}}
+{{- define "mobile-id-mock.metricsPath" -}}
+/metrics
+{{- end }}
+
+{{/*
+The annotations of the mock's pod: podAnnotations and, with metrics.podAnnotations.enabled, the
+three a Prometheus without ServiceMonitors finds its targets by. Those three are then the chart's.
+*/}}
+{{- define "mobile-id-mock.podAnnotations" -}}
+{{- $annotations := dict -}}
+{{- if .Values.metrics.podAnnotations.enabled -}}
+{{- range $key := list "prometheus.io/scrape" "prometheus.io/port" "prometheus.io/path" -}}
+{{- if hasKey $.Values.podAnnotations $key -}}
+{{- fail (printf "podAnnotations must not set %s while metrics.podAnnotations.enabled is true: the chart sets that annotation itself. Remove it from podAnnotations, or switch metrics.podAnnotations.enabled off and keep your own three." $key) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $annotations "prometheus.io/scrape" "true" -}}
+{{- $_ := set $annotations "prometheus.io/port" (include "mobile-id-mock.containerPort" .) -}}
+{{- $_ := set $annotations "prometheus.io/path" (include "mobile-id-mock.metricsPath" .) -}}
+{{- end -}}
+{{- $annotations = merge $annotations .Values.podAnnotations -}}
+{{- if $annotations -}}
+{{- toYaml $annotations -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 The container's environment: what the chart owns first, then config under the mock's own
 variable names, then extraEnv, which may not name a variable set before it.
 */}}

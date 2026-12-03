@@ -79,6 +79,14 @@ values_stop=$(sed -n 's/^  STOP_TIMEOUT_MS: \([0-9]*\)$/\1/p' "$chart/values.yam
     || fail "values.yaml sets STOP_TIMEOUT_MS to '$values_stop', MockConfig.java has '$mock_stop'"
 printf '%s ms\n' "$mock_stop"
 
+step "the chart scrapes the path the mock serves its metrics at"
+mock_metrics=$(sed -n 's/.*String PATH = "\([^"]*\)";.*/\1/p' src/main/java/ee/testgov/mobileidmock/metrics/MockMetrics.java)
+helper_metrics=$(awk '/define "mobile-id-mock.metricsPath"/ { getline; print; exit }' "$chart/templates/_helpers.tpl")
+[ -n "$mock_metrics" ] || fail "no PATH found in MockMetrics.java"
+[ "$helper_metrics" = "$mock_metrics" ] \
+    || fail "templates/_helpers.tpl takes the metrics path to be '$helper_metrics', MockMetrics.java has '$mock_metrics'"
+printf '%s\n' "$mock_metrics"
+
 step "the image ends the JVM when it is out of memory"
 grep '^ENTRYPOINT \["java", "-XX:+ExitOnOutOfMemoryError", ' Dockerfile \
     || fail "the Dockerfile's ENTRYPOINT does not start the JVM with -XX:+ExitOnOutOfMemoryError"
@@ -123,22 +131,36 @@ esac
 
 mkdir -p build/chart/schemas
 : > build/chart/kinds.txt
+: > build/chart/kinds-all-on.txt
 for kube in $kube_versions; do
     for variant in $variants; do
         step "helm template | kubeconform -strict, $variant, Kubernetes $kube"
         helm template gate "$chart" --namespace gate --kube-version "$kube" -f "$chart/ci/$variant-values.yaml" \
             > build/chart/rendered.yaml
-        kubeconform -strict -summary -kubernetes-version "$kube" -cache build/chart/schemas build/chart/rendered.yaml
-        sed -n 's/^kind: //p' build/chart/rendered.yaml >> build/chart/kinds.txt
+        # A ServiceMonitor is no part of the Kubernetes API, so there is no schema to hold it
+        # against here: its form is the unit tests' (tests/servicemonitor_test.yaml).
+        kubeconform -strict -summary -skip ServiceMonitor -kubernetes-version "$kube" -cache build/chart/schemas build/chart/rendered.yaml
+        if [ "$variant" = all-on ]; then
+            sed -n 's/^kind: //p' build/chart/rendered.yaml >> build/chart/kinds-all-on.txt
+        else
+            sed -n 's/^kind: //p' build/chart/rendered.yaml >> build/chart/kinds.txt
+        fi
     done
 done
 
 step "the chart renders a Deployment, a Service, a ServiceAccount, the helm test Pod and no other kind"
-# Every variant taken together. A Secret, a ConfigMap or an object of a custom resource type
-# fails here until this line names it, and CRITERIA.md with it.
+# Every variant but all-on taken together. A Secret, a ConfigMap or an object of a custom
+# resource type fails here until this line names it, and CRITERIA.md with it.
 kinds=$(sort -u build/chart/kinds.txt | tr '\n' ' ')
 [ "$kinds" = "Deployment Pod Service ServiceAccount " ] \
     || fail "the variants render the kinds '$kinds', not 'Deployment Pod Service ServiceAccount '"
+printf '%s\n' "$kinds"
+
+step "with everything switched on a ServiceMonitor is the one kind more"
+# The only object of a custom resource type the chart has, and only behind its switch.
+kinds=$(sort -u build/chart/kinds-all-on.txt | tr '\n' ' ')
+[ "$kinds" = "Deployment Pod Service ServiceAccount ServiceMonitor " ] \
+    || fail "the all-on variant renders the kinds '$kinds', not 'Deployment Pod Service ServiceAccount ServiceMonitor '"
 printf '%s\n' "$kinds"
 
 # The manifests scripts/e2e.sh applies beside the chart cannot be applied here; their form can

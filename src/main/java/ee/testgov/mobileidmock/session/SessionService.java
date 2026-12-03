@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -54,6 +55,8 @@ public final class SessionService {
     private final Signer signer;
     /** Open once the mock is stopping and the time for open requests is up: no poll waits after that. */
     private final CountDownLatch pollsReleased = new CountDownLatch(1);
+    /** Status polls that are waiting for their session or their timeout. */
+    private final AtomicInteger openPolls = new AtomicInteger();
 
     public SessionService(SessionStore store, MockConfig config, OutcomeEngine outcome,
                           CertificateProvider certificates, Signer signer) {
@@ -132,6 +135,7 @@ public final class SessionService {
         }
         Instant deadline = Instant.now().plusMillis(timeoutMs);
         Instant until = session.completeAt().isBefore(deadline) ? session.completeAt() : deadline;
+        openPolls.incrementAndGet();
         try {
             // Re-read the clock after every sleep: a wait that ends a fraction of a millisecond early
             // would answer RUNNING for a session that completes in that same instant.
@@ -143,10 +147,17 @@ public final class SessionService {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            openPolls.decrementAndGet();
         }
         return session.isComplete(Instant.now())
                 ? SessionStatusView.complete(session, Trace.time(), Trace.id())
                 : SessionStatusView.running(Trace.time(), Trace.id());
+    }
+
+    /** The number of status polls held open now: those of a session that exists, until they are answered. */
+    public int openPolls() {
+        return openPolls.get();
     }
 
     /**
