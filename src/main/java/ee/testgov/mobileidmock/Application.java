@@ -122,7 +122,8 @@ public final class Application {
                 if (MockMetrics.PATH.equals(route)) {
                     return;
                 }
-                metrics.request(ctx.method().name(), route == null ? MockMetrics.NO_ROUTE : route, ctx.statusCode(), ms);
+                // The method of the request line: Javalin's own reads X-HTTP-Method-Override first.
+                metrics.request(ctx.req().getMethod(), route == null ? MockMetrics.NO_ROUTE : route, ctx.statusCode(), ms);
                 log.info("{} {} -> {} ({} ms)", ctx.method(), route == null ? ctx.path() : route, ctx.statusCode(), Math.round(ms));
             });
 
