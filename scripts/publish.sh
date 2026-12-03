@@ -1,51 +1,61 @@
 #!/bin/sh
 # Publishing, the last step of the pipeline (.github/workflows/publish.yml, docs/pipeline.md).
 # Never run by hand and never from a session: it needs the workflow's token and refuses any
-# event but the first attempt of a push in Test-Government/mobile-id-mock.
+# event but the first attempt of a push to main in Test-Government/mobile-id-mock.
 #
-#   sh scripts/publish.sh candidate   on a push to main, after `ci` and `e2e` passed for the commit
-#   sh scripts/publish.sh release     on an owner's tag vx.y.z
+#   sh scripts/publish.sh release   on a push to main, after `ci` and `e2e` passed for the commit
+#
+# A push to main that passes is a release: the script gives it the next version and publishes
+# image and chart under it. A release is those two names in the registry. Nothing is written
+# to the repository: no git tag, no GitHub release. The commit of a version is in the image
+# (the label org.opencontainers.image.revision) and in the chart (the annotation of that name
+# in its Chart.yaml), and the run's summary has the facts.
 #
 # Before anything is pushed, in this order:
-#   1. the switch (scripts/ok-flow.sh). Closed: `candidate` says so and ends well, having
-#      published nothing; `release` fails, because a tag asked for a release there cannot be;
-#   2. the event: this repository, a push, first attempt, of main or of a tag v*, and for a tag:
-#      on main, and equal to the version (scripts/version.sh);
-#   3. the DEMO gate (scripts/drift-gate.sh). Refused (its exit code 10): `candidate` says why
+#   1. the switch (scripts/ok-flow.sh). Closed: the script says so and ends well, having
+#      published nothing;
+#   2. the event: this repository, a push, first attempt, of main;
+#   3. the DEMO gate (scripts/drift-gate.sh). Refused (its exit code 10): the script says why
 #      and ends well, having published nothing, as with the switch: a DEMO that changed is no
-#      defect of the commit. `release` fails. A gate that could not do its work (any other exit
-#      code) fails both.
+#      defect of the commit. A gate that could not do its work (any other exit code) fails.
 #
-# A candidate, in this order, and a step that fails ends it:
-#   a. the tag sha-<commit> and the chart x.y.z-dev.… must not exist;
+# Then, in this order, and a step that fails ends it:
+#   a. the version. x.y is the file's (x.y.z-SNAPSHOT, scripts/version.sh); n is one more than
+#      the highest patch number of x.y that an image tag vx.y.n or a chart x.y.n has, and at
+#      least the file's z. The registry is listed for it, and nothing else is: a git tag is
+#      no input. A number below the highest is never taken, used or not: a release is never
+#      lower than one that exists, and a number that a failed run left something under, or
+#      whose tag or chart somebody deleted since, is not used again;
 #   b. the image is built once, for linux/amd64 and linux/arm64, and pushed BY DIGEST, without a
-#      tag. A digest nobody knows is not a candidate: nothing looks for it;
-#   c. each platform of that digest is scanned;
-#   d. the chart x.y.z-dev.… is packaged with that digest as its default image, and that file
-#      is installed on kind (scripts/e2e.sh), where the node pulls the digest from the registry;
-#   e. the same file is pushed;
-#   f. image and chart are fetched without a login. Both are tried before either fails the job,
-#      so that one failed run names every package an owner has to make public;
-#   g. LAST, the digest gets the tag sha-<commit>. That tag is what says "this commit has a
-#      candidate": it exists only when everything above passed.
+#      tag. A digest nobody knows is not a release: nothing looks for it;
+#   c. the image is fetched by its digest without a login. Before the chart exists: a chart
+#      that anybody can list is not to run an image that only a login can pull;
+#   d. each platform of that digest is scanned;
+#   e. the chart x.y.n is packaged, with image vx.y.n at that digest as its default and the
+#      commit as an annotation, and that file is installed on kind (scripts/e2e.sh), where
+#      the node pulls the digest from the registry;
+#   f. the same file is pushed;
+#   g. the chart is fetched without a login;
+#   h. the digest gets the tag vx.y.n. This is the step that makes the release, and it is the
+#      last: an image tag vx.y.n whose chart does not exist, or cannot be pulled, cannot come
+#      about. The run's summary then says what was released.
 #
-# A release builds nothing. It takes the digest under sha-<commit> of the tagged commit, holds
-# it to the candidate's chart (the chart x.y.z-dev.… of that commit has to exist and to run that
-# digest), scans it again, tags it vx.y.z, pushes the chart x.y.z and drafts the GitHub release.
+# What is NOT here: no git tag and no GitHub release, so no call of `gh` and no write to the
+# repository; no signature, no SBOM, no provenance attestation; no `latest` and no floating
+# tag. An image tag or a chart version that exists is never written again:
+# the number chosen is asked for by name once more before anything is built. "Exists" and
+# "what is there" are asked strictly: only the registry's "there is no such manifest" counts as
+# absent, and only its "there is no such repository" as an empty list.
 #
-# What is NOT here: no signature, no SBOM, no provenance attestation; no `latest` and no
-# floating tag. An image tag or a chart version that exists is never written again, and
-# "exists" is asked strictly: only the registry's "there is no such manifest" counts as absent.
-#
-# Needs GH_TOKEN (the job's token: packages: write, actions: read, issues: read; for a release
-# also contents: write), GITHUB_ACTOR, GITHUB_REPOSITORY and Docker with buildx.
+# Needs GH_TOKEN (the job's token: contents: read, packages: write, actions: read,
+# issues: read), GITHUB_ACTOR, GITHUB_REPOSITORY and Docker with buildx.
 #
 # GH_TOKEN is taken out of the environment before anything else runs, and given only to what
-# asks GitHub or the registry with it: the DEMO gate and `gh release create` in their own
-# environment, the two logins on their standard input, the kind node's pull secret as a file.
-# Nothing else this script starts has it in its environment: not the build, not the scan, not
-# helm, crane or kind. What the logins wrote into the runner's Docker and Helm configuration
-# is still there for them to read: the registry is what they are for.
+# asks GitHub or the registry with it: the DEMO gate in its own environment, the two logins
+# on their standard input, the kind node's pull secret as a file. Nothing else this script
+# starts has it in its environment: not the build, not the scan, not helm, crane, git or
+# kind. What the logins wrote into the runner's Docker and Helm configuration is still there
+# for them to read: the registry is what they are for.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -82,20 +92,15 @@ summary() {
     fi
 }
 
-mode=${1:-}
-case $mode in
-    candidate | release) ;;
-    *) fail "usage: publish.sh candidate | release" ;;
-esac
+if [ $# -ne 1 ] || [ "$1" != release ]; then
+    fail "usage: publish.sh release"
+fi
 
 # --- 1. the switch ---------------------------------------------------------------------------
 
 . scripts/ok-flow.sh
 if [ "$OK_FLOW" != 1 ]; then
-    closed="publishing is CLOSED (OK_FLOW=0 in scripts/ok-flow.sh): the e2e run shows no OK flow with certificates of the test PKI, so nothing is published. README, \"Nothing is published yet\"."
-    if [ "$mode" = release ]; then
-        fail "$closed A tag cannot release while it is."
-    fi
+    closed="publishing is CLOSED (OK_FLOW=0 in scripts/ok-flow.sh): the e2e run shows no OK flow with certificates of the test PKI, so nothing is published. README, \"What stands before a release\"."
     summary "Nothing was published: $closed"
     exit 0
 fi
@@ -109,34 +114,16 @@ step "the event"
 [ "$(printf '%s' "${GITHUB_REPOSITORY:-}" | tr '[:upper:]' '[:lower:]')" = "$repository" ] \
     || fail "the repository is '${GITHUB_REPOSITORY:-}': only Test-Government/mobile-id-mock publishes"
 [ "${GITHUB_EVENT_NAME:-}" = push ] || fail "the event is '${GITHUB_EVENT_NAME:-}': only a push publishes"
-[ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] || fail "this is attempt ${GITHUB_RUN_ATTEMPT:-?} of the run: a re-run publishes nothing. Push a new commit, or tag the next version"
+[ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] || fail "this is attempt ${GITHUB_RUN_ATTEMPT:-?} of the run: a re-run publishes nothing. The next push to main releases"
 [ -n "$token" ] || fail "GH_TOKEN is not set"
-[ -z "$(git status --porcelain)" ] || fail "the working tree differs from the commit"
+# On a line of its own: only so does a git that fails end the script.
+changed=$(git status --porcelain)
+[ -z "$changed" ] || fail "the working tree differs from the commit"
+[ "${GITHUB_REF:-}" = refs/heads/main ] || fail "the ref is '${GITHUB_REF:-}': a release is a commit of main"
 commit=$(git rev-parse HEAD)
-candidate_tag=$(sh scripts/version.sh candidate-tag)
-git fetch --quiet --tags origin main
-case $mode in
-    candidate)
-        [ "${GITHUB_REF:-}" = refs/heads/main ] || fail "the ref is '${GITHUB_REF:-}': a candidate is a commit of main"
-        project=$(sh scripts/version.sh project)
-        version=$(sh scripts/version.sh dev)
-        # A release commit is followed by the commit that sets the next -SNAPSHOT. Without it
-        # this build's version x.y.z-dev.… would sort below a release that exists.
-        base=${project%-SNAPSHOT}
-        if released=$(git rev-parse --quiet --verify "refs/tags/v$base^{commit}"); then
-            [ "$released" = "$commit" ] \
-                || fail "v$base is released and main still has the version $project: set the next x.y.z-SNAPSHOT (docs/releasing.md)"
-        fi
-        ;;
-    release)
-        tag=${GITHUB_REF#refs/tags/}
-        [ "refs/tags/$tag" = "${GITHUB_REF:-}" ] || fail "the ref is '${GITHUB_REF:-}': a release is a tag"
-        version=$(sh scripts/version.sh release "$tag")
-        git merge-base --is-ancestor "$commit" origin/main \
-            || fail "the tag $tag is on $commit, which is not a commit of main"
-        ;;
-esac
-printf '%s of %s, version %s\n' "$mode" "$commit" "$version"
+# origin/main, for the DEMO gate.
+git fetch --quiet origin main
+printf 'release of %s\n' "$commit"
 mkdir -p "$out"
 
 # --- 3. the DEMO gate ------------------------------------------------------------------------
@@ -152,11 +139,8 @@ case $gate in
         # from anything else in that script is not a refusal.
         reason=$(sed -n 's/^drift-gate: REFUSED: //p' "$out/gate.log")
         [ -n "$reason" ] || fail "the DEMO gate ended with the exit code of a refusal and gave no reason: it did not work"
-        if [ "$mode" = release ]; then
-            fail "the DEMO gate refused: $reason A tag cannot release while it does."
-        fi
         summary "Nothing was published: the DEMO gate refused. $reason"
-        summary "This commit has no candidate and will not get one: a later push to main publishes, once the gate passes (docs/pipeline.md, \"When DEMO drifts\")."
+        summary "This commit is not released by this run or by a re-run of it: the next push to main that passes the gate releases main as it is then, this commit included (docs/pipeline.md, \"When DEMO drifts\")."
         exit 0
         ;;
     *) fail "the DEMO gate did not work (exit code $gate): nothing is known about DEMO, and nothing is published. This is a defect of the pipeline, not a refusal" ;;
@@ -174,12 +158,6 @@ trap 'rm -rf "$anonymous" "$node_login"' EXIT
 printf '%s' "$token" | docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin
 printf '%s' "$token" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-# remote_digest REFERENCE: the digest a tag or a digest has in the registry, with the login;
-# nothing when the registry says there is no such manifest. "Never written twice" rests on
-# this, so only that answer means absent: MANIFEST_UNKNOWN, NAME_UNKNOWN (no such package yet)
-# or a plain 404. A registry that does not answer, refuses the login or answers anything else
-# has not said "absent", and the script ends. Use it as `x=$(remote_digest …)`, alone on its
-# line: only so does its failure end the script.
 # helm push, asked again when the registry fails it: ghcr.io has answered a push with
 # 'failed to perform "Tag" on destination: … not found' for a chart it had just taken. The push
 # is the same bytes under the same version each time.
@@ -194,6 +172,12 @@ push_chart() {
     fail "the registry did not take the chart $1"
 }
 
+# remote_digest REFERENCE: the digest a tag or a digest has in the registry, with the login;
+# nothing when the registry says there is no such manifest. "Never written twice" rests on
+# this, so only that answer means absent: MANIFEST_UNKNOWN, NAME_UNKNOWN (no such package yet)
+# or a plain 404. A registry that does not answer, refuses the login or answers anything else
+# has not said "absent", and the script ends. Use it as `x=$(remote_digest …)`, alone on its
+# line: only so does its failure end the script.
 remote_digest() {
     if found=$(crane digest "$1" 2> "$out/crane.err"); then
         printf '%s\n' "$found" | grep -Eqx 'sha256:[a-f0-9]{64}' \
@@ -203,6 +187,20 @@ remote_digest() {
         :
     else
         fail "whether $1 exists could not be found out, and what cannot be found out is not absent: $(tr '\n' ' ' < "$out/crane.err")"
+    fi
+}
+
+# remote_tags REPOSITORY: the tags of a repository of the registry, one per line, with the
+# login; nothing when the registry says there is no such repository (NAME_UNKNOWN or a plain
+# 404), which is what a package looks like before its first push. The choice of the version
+# rests on this, so, as above, nothing else means "no tags". Use it alone on its line too.
+remote_tags() {
+    if crane ls "$1" > "$out/crane.tags" 2> "$out/crane.err"; then
+        cat "$out/crane.tags"
+    elif grep -Eq 'NAME_UNKNOWN|unexpected status code 404' "$out/crane.err"; then
+        :
+    else
+        fail "the tags of $1 could not be listed, and a list that could not be had is not an empty one: $(tr '\n' ' ' < "$out/crane.err")"
     fi
 }
 
@@ -216,138 +214,104 @@ anonymous_chart() {
         helm show chart "$charts/$chart_name" --version "$1" > /dev/null
 }
 
-scan() {
-    for platform in $platforms; do
-        sh scripts/image-scan.sh "registry:$image@$digest" "$platform"
-    done
-}
+# --- a. the version --------------------------------------------------------------------------
 
-if [ "$mode" = candidate ]; then
-    # --- candidate ---------------------------------------------------------------------------
+step "the version: one more than the highest that exists"
+# The tags of the two packages, and nothing of the repository: a git tag takes no number. The
+# chart's tags are its versions.
+image_tags=$(remote_tags "$image")
+chart_versions=$(remote_tags "$chart_image")
+version=$(printf '%s\n' "$image_tags" "$chart_versions" | sh scripts/version.sh next)
+tag=v$version
+# Nothing is written twice: each name this run will write is asked for once more, by itself. A
+# list that left one out would otherwise end in a tag that is moved or a chart that is replaced.
+existing=$(remote_digest "$image:$tag")
+[ -z "$existing" ] || fail "the image tag $tag exists ($existing), and the list of the image's tags did not lead past it"
+existing=$(remote_digest "$chart_image:$version")
+[ -z "$existing" ] || fail "the chart $version exists, and the list of the chart's versions did not lead past it"
+printf 'version %s: no image tag %s, no chart %s, and none of a higher number in %s\n' \
+    "$version" "$tag" "$version" "${version%.*}"
 
-    step "nothing of this commit is published yet"
-    existing=$(remote_digest "$image:$candidate_tag")
-    [ -z "$existing" ] || fail "$image:$candidate_tag exists already, with the digest $existing: a tag is never written twice"
-    existing=$(remote_digest "$chart_image:$version")
-    [ -z "$existing" ] || fail "chart $version exists already: a version is never written twice"
+# --- b. to h. --------------------------------------------------------------------------------
 
-    step "build the image for $platforms and push it by digest, without a tag"
-    created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    docker buildx create --name publish --driver docker-container --driver-opt "image=$buildkit" > /dev/null
-    # The runtime stage runs nothing, so linux/arm64 needs no emulation: it is the same jar on
-    # the arm64 base image.
-    docker buildx build --builder publish --platform "$(printf '%s' "$platforms" | tr ' ' ',')" \
-        --provenance=false --sbom=false \
-        --label "org.opencontainers.image.title=mobile-id-mock" \
-        --label "org.opencontainers.image.description=Mock of SK's Mobile-ID REST API for tests" \
-        --label "org.opencontainers.image.source=$source_url" \
-        --label "org.opencontainers.image.url=$source_url" \
-        --label "org.opencontainers.image.revision=$commit" \
-        --label "org.opencontainers.image.version=$version" \
-        --label "org.opencontainers.image.created=$created" \
-        --label "org.opencontainers.image.licenses=MIT" \
-        --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
-        --metadata-file "$out/image.json" .
-    digest=$(jq --raw-output '."containerimage.digest" // ""' "$out/image.json")
-    printf '%s\n' "$digest" | grep -Eqx 'sha256:[a-f0-9]{64}' || fail "the build reported no digest: $(cat "$out/image.json")"
-    pushed=$(remote_digest "$image@$digest")
-    [ "$pushed" = "$digest" ] || fail "the registry does not have the digest $digest the build reported"
+step "build the image for $platforms and push it by digest, without a tag"
+created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+docker buildx create --name publish --driver docker-container --driver-opt "image=$buildkit" > /dev/null
+# The runtime stage runs nothing, so linux/arm64 needs no emulation: it is the same jar on
+# the arm64 base image.
+docker buildx build --builder publish --platform "$(printf '%s' "$platforms" | tr ' ' ',')" \
+    --provenance=false --sbom=false \
+    --label "org.opencontainers.image.title=mobile-id-mock" \
+    --label "org.opencontainers.image.description=Mock of SK's Mobile-ID REST API for tests" \
+    --label "org.opencontainers.image.source=$source_url" \
+    --label "org.opencontainers.image.url=$source_url" \
+    --label "org.opencontainers.image.revision=$commit" \
+    --label "org.opencontainers.image.version=$version" \
+    --label "org.opencontainers.image.created=$created" \
+    --label "org.opencontainers.image.licenses=MIT" \
+    --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+    --metadata-file "$out/image.json" .
+digest=$(jq --raw-output '."containerimage.digest" // ""' "$out/image.json")
+printf '%s\n' "$digest" | grep -Eqx 'sha256:[a-f0-9]{64}' || fail "the build reported no digest: $(cat "$out/image.json")"
+pushed=$(remote_digest "$image@$digest")
+[ "$pushed" = "$digest" ] || fail "the registry does not have the digest $digest the build reported"
 
-    step "scan what was pushed, each platform"
-    scan
+step "the image can be pulled without a login"
+# Before the scan and the install, which take the time, and before the chart is pushed, which
+# is what matters: a chart is listed by Helm and Renovate from the moment it is public.
+anonymous_image "$image@$digest" \
+    || fail "the image ($image) cannot be pulled without a login: a new package on ghcr.io may be private. An owner makes it public once (the package's settings on GitHub). No chart was pushed and nothing carries the number $version: the next push to main releases"
 
-    step "package the chart $version, which runs that digest"
-    sh scripts/chart-package.sh "$version" "$candidate_tag" "$digest" "$out"
-    package=$out/$chart_name-$version.tgz
+step "scan what was pushed, each platform"
+for platform in $platforms; do
+    sh scripts/image-scan.sh "registry:$image@$digest" "$platform"
+done
 
-    step "install that package on kind (scripts/e2e.sh): the node pulls the digest"
-    # With the job's login, always: the install is not to depend on whether the package is
-    # public yet. That it is public is asked below, without a login.
-    (
-        umask 077
-        printf '%s:%s' "$GITHUB_ACTOR" "$token" \
-            | jq --raw-input --slurp '{auths: {"ghcr.io": {auth: (. | @base64)}}}' > "$node_login/config.json"
-    )
-    E2E_CHART="$package" E2E_PULL_SECRET_FILE="$node_login/config.json" sh scripts/e2e.sh
+step "package the chart $version, which runs $tag at that digest and names the commit"
+sh scripts/chart-package.sh "$version" "$digest" "$commit" "$out"
+package=$out/$chart_name-$version.tgz
 
-    step "push the chart $version: the file that was installed"
-    push_chart "$package"
-    pushed=$(remote_digest "$chart_image:$version")
-    [ -n "$pushed" ] || fail "the registry does not have the chart $version that was pushed"
+step "install that package on kind (scripts/e2e.sh): the node pulls the digest"
+# With the job's login, always: the install is not to depend on whether the package is
+# public yet. That it is public is asked below, without a login.
+(
+    umask 077
+    printf '%s:%s' "$GITHUB_ACTOR" "$token" \
+        | jq --raw-input --slurp '{auths: {"ghcr.io": {auth: (. | @base64)}}}' > "$node_login/config.json"
+)
+E2E_CHART="$package" E2E_PULL_SECRET_FILE="$node_login/config.json" sh scripts/e2e.sh
 
-    step "image and chart can be pulled without a login"
-    private=
-    anonymous_image "$image@$digest" || private="$private the image ($image);"
-    anonymous_chart "$version" || private="$private the chart ($chart_image);"
-    [ -z "$private" ] || fail "cannot be pulled without a login:$private a new package on ghcr.io may be private. An owner makes each of them public once (the package's settings on GitHub). This commit gets no candidate: the next push to main publishes"
+step "push the chart $version: the file that was installed"
+push_chart "$package"
+pushed=$(remote_digest "$chart_image:$version")
+[ -n "$pushed" ] || fail "the registry does not have the chart $version that was pushed"
 
-    step "tag the digest $candidate_tag: the candidate exists"
-    crane tag "$image@$digest" "$candidate_tag"
-    tagged=$(remote_digest "$image:$candidate_tag")
-    [ "$tagged" = "$digest" ] || fail "$image:$candidate_tag has the digest '$tagged', not $digest"
+step "the chart can be pulled without a login"
+anonymous_chart "$version" \
+    || fail "the chart ($chart_image) cannot be pulled without a login: a new package on ghcr.io may be private. An owner makes it public once (the package's settings on GitHub). The chart $version stays in the registry and is no release: its number is not used again, and the next push to main releases"
 
-    summary "Published a candidate of \`$commit\`:"
-    summary "- image \`$image:$candidate_tag@$digest\` ($platforms), each platform scanned"
-    summary "- chart \`$charts/$chart_name\` version \`$version\`, which runs that digest and was installed on kind as that file"
-else
-    # --- release -----------------------------------------------------------------------------
+step "tag the digest $tag: the release"
+# The last write, and the one that makes $version a release: chart and image exist and can be
+# pulled by anybody. Whatever fails before this line leaves no image tag $tag.
+crane tag "$image@$digest" "$tag"
+tagged=$(remote_digest "$image:$tag")
+[ "$tagged" = "$digest" ] || fail "$image:$tag has the digest '$tagged', not $digest"
 
-    step "the candidate of the tagged commit"
-    digest=$(remote_digest "$image:$candidate_tag")
-    [ -n "$digest" ] || fail "there is no $image:$candidate_tag: the commit $commit has no candidate (its run on main failed, was re-run or published nothing). A release is a candidate that exists; tag a commit that has one"
-    printf '%s is %s\n' "$candidate_tag" "$digest"
-    # The tag is the last thing a candidate gets, and it is still only a tag. The chart of the
-    # same commit is the second witness: it was pushed after the install on kind, and it names
-    # the digest that was installed.
-    dev=$(sh scripts/version.sh dev)
-    helm template check "$charts/$chart_name" --version "$dev" --set pki.baseUrl=http://pki.example.invalid:8082 \
-        --show-only templates/deployment.yaml > "$out/candidate-deployment.yaml" \
-        || fail "the chart $dev, the candidate's, could not be fetched: without it the commit $commit has no candidate"
-    runs=$(sed -n 's/^ *image: //p' "$out/candidate-deployment.yaml")
-    [ "$runs" = "$image:$candidate_tag@$digest" ] \
-        || fail "the candidate's chart $dev runs '$runs', and $image:$candidate_tag is $digest: the two are not one candidate"
-    existing=$(remote_digest "$image:$tag")
-    [ -z "$existing" ] || fail "$image:$tag exists already, with the digest $existing: a release is never written twice"
-    existing=$(remote_digest "$chart_image:$version")
-    [ -z "$existing" ] || fail "chart $version exists already: a release is never written twice"
-
-    step "scan the candidate once more, each platform"
-    # The findings known today, which may be more than on the day it was built.
-    scan
-
-    step "tag the same digest $tag"
-    crane tag "$image@$digest" "$tag"
-    tagged=$(remote_digest "$image:$tag")
-    [ "$tagged" = "$digest" ] || fail "$image:$tag has the digest '$tagged', not the candidate's"
-    anonymous_image "$image:$tag" || fail "$image:$tag cannot be pulled without a login"
-
-    step "push the chart $version"
-    # No tag is given: chart x.y.z runs image vx.y.z, as the chart has it.
-    sh scripts/chart-package.sh "$version" '' "$digest" "$out"
-    push_chart "$out/$chart_name-$version.tgz"
-    anonymous_chart "$version" || fail "chart $version cannot be pulled without a login"
-
-    step "draft the GitHub release"
-    # shellcheck disable=SC2016 # the backticks are Markdown's, nothing is to expand
-    {
-        printf '## mobile-id-mock %s\n\n' "$version"
-        printf '| | |\n|---|---|\n'
-        printf '| Image | `%s:%s` |\n' "$image" "$tag"
-        printf '| Digest | `%s` (%s), the bytes of `%s` |\n' "$digest" "$platforms" "$candidate_tag"
-        printf '| Chart | `helm install mid %s/%s --version %s --set pki.baseUrl=…` |\n' "$charts" "$chart_name" "$version"
-        printf '| Commit | %s |\n' "$commit"
-        printf '| DEMO | compared with the fixtures of this commit: %s |\n\n' "$(cat src/main/resources/demo-version.txt)"
-        printf 'Pin the digest: `%s@%s`.\n\n' "$image" "$digest"
-        printf '### Changes\n\n<!-- What a relying party notices. -->\n\n'
-        printf '### Chart\n\n<!-- Values keys that were added, renamed or removed (the keys are a contract). The first release says that it brings the chart. -->\n\n'
-        printf '### Known gaps and differences\n\nSee the README at this tag.\n'
-    } > "$out/release-notes.md"
-    # A draft: the facts are filled in, the words are a person's, who then publishes it.
-    GH_TOKEN=$token gh release create "$tag" --repo "${GITHUB_REPOSITORY:?}" --verify-tag --draft \
-        --title "mobile-id-mock $version" --notes-file "$out/release-notes.md"
-
-    summary "Released \`$tag\` of \`$commit\`:"
-    summary "- image \`$image:$tag@$digest\`, the candidate \`$candidate_tag\`, not built again"
-    summary "- chart \`$charts/$chart_name\` version \`$version\`"
-    summary "- a draft GitHub release, for a person to complete and publish"
+# The record on GitHub's side: the run's summary. The commit is in the image's label and in
+# the chart's annotation as well, where it stays when the run is gone.
+# shellcheck disable=SC2016 # the backticks are Markdown's, nothing is to expand
+{
+    printf 'Released `%s` of `%s`:\n\n' "$tag" "$commit"
+    printf '| | |\n|---|---|\n'
+    printf '| Image | `%s:%s@%s` (%s), each platform scanned |\n' "$image" "$tag" "$digest" "$platforms"
+    printf '| Chart | `%s/%s` version `%s`, which runs that digest and was installed on kind as that file: `helm install mid %s/%s --version %s --set pki.baseUrl=…` |\n' \
+        "$charts" "$chart_name" "$version" "$charts" "$chart_name" "$version"
+    printf '| Commit | [`%s`](%s/commit/%s), the label `org.opencontainers.image.revision` of the image and the annotation of that name in the chart |\n' \
+        "$commit" "$source_url" "$commit"
+    printf '| DEMO | compared with the fixtures of this commit: %s |\n\n' "$(cat src/main/resources/demo-version.txt)"
+    printf 'The version is these two names in the registry: nothing was written to the repository, and no GitHub release was made. Known gaps and differences: the README at that commit.\n'
+} > "$out/release.md"
+cat "$out/release.md"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    cat "$out/release.md" >> "$GITHUB_STEP_SUMMARY"
 fi

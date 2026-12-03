@@ -58,7 +58,6 @@ around it.
    worked, and the answer is no); failed (it could not work: GitHub did not answer, no token).
    On a push to `main` a refusal ends the publishing job green with "Nothing was published"
    and the reason, since a DEMO that changed is no defect of the commit; a failure ends it red.
-   On a tag both end it red.
 10. **DEMO is called only from this repository, on `main`, on the first attempt of a run.** A
     fork's schedule and "Re-run jobs" call nothing. A person with write access can start a run
     by hand as often as they choose; that is a decision each time and is not limited here.
@@ -91,8 +90,7 @@ requests. *Instead of 5:* close the issue on the next `match`.
   against a made-up service on the same machine.
 - The verdict, every refusal of the gate, the difference between a refusal and a failure, and
   which runs count: `scripts/drift-test.sh`, against made-up verdicts and a stand-in for `gh`.
-- A refused gate ends a candidate green and a tag red, a failed one ends both red:
-  `scripts/publish-test.sh`.
+- A refused gate ends the publishing job green, a failed one red: `scripts/publish-test.sh`.
 - The script calls nothing in a fork, on a branch or on a re-run: `scripts/drift-test.sh`, the
   cases "demo-drift: …". The probe refuses on a CI machine without the script: `DemoGuardSpec`.
 - Not shown: the workflow, the artifact, the issue, the gate against GitHub. None has run.

@@ -1,6 +1,8 @@
 # 0009 Every green commit of main is a candidate; an owner's tag releases a candidate without building it again
 
-Status: proposed 2026-11-27
+Status: proposed 2026-11-27; points 1, 2, 3, 8 and 9, and what point 14 says about a tag,
+replaced by [0011](0011-a-merge-to-main-is-a-release.md). The other points stand, and the job
+they call `candidate` is `release`.
 
 Each part names what an owner might choose instead.
 

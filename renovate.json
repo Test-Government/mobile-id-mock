@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to exist on GitHub first.",
-    "Every update is a pull request that runs ci and e2e. A lane is a label: 'automerge-lane' marks what GitHub is meant to merge by itself once both checks are green, everything else a person merges.",
+    "Every update is a pull request that runs ci and e2e. A lane is a label: 'automerge-lane' marks what GitHub is meant to merge by itself once both checks are green, everything else a person merges. A merge to main is a release (docs/releasing.md): a merged update is the next published version.",
     "Automerge is OFF: no rule sets it, so a person merges in both lanes today. docs/pipeline.md, 'Switching automerge on', says what has to be true first and what to change here.",
     "Rules further down win over rules further up."
   ],

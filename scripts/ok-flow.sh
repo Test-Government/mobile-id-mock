@@ -15,8 +15,8 @@
 #            certificates.
 #
 # So the checks of the certificate and publishing are switched by the same line, in a pull
-# request whose own e2e run has to pass with it. README, "Nothing is published yet", has what
-# else stands before a candidate.
+# request whose own e2e run has to pass with it. README, "What stands before a release", has
+# what else does.
 #
 # Sourced by scripts/e2e.sh and scripts/publish.sh. It is not read from the environment.
 # shellcheck disable=SC2034 # read by the scripts that source this file
