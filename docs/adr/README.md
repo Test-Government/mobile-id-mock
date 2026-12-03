@@ -2,9 +2,10 @@
 
 One file per decision, numbered. A record is `proposed`, with the date it was written, until an
 owner has reviewed it; the owner sets it to `accepted`, with that date. A record is not edited
-after it is accepted, except its status when a later one replaces it. Format: context, decision, consequences, and the evidence the
-decision rests on. Write one when a choice would otherwise be argued again or quietly undone;
-anything smaller is a commit message.
+after it is accepted, except its status when a later one replaces it: the status then names
+the record that does, and which points it replaces when it is not all of them. Format: context,
+decision, consequences, and the evidence the decision rests on. Write one when a choice would
+otherwise be argued again or quietly undone; anything smaller is a commit message.
 
 Evidence is cited by name:
 
@@ -27,5 +28,6 @@ Evidence is cited by name:
 | [0006](0006-sk-documentation-is-not-copied.md) | SK's documentation is cited from a pinned reading copy, not copied into the repository | proposed 2026-11-27 |
 | [0007](0007-the-chart-follows-the-mock.md) | The chart runs one pod, asks for the PKI's address and names settings as the mock does | proposed 2026-11-27 |
 | [0008](0008-a-stopped-mock-finishes-its-open-requests.md) | A stopped mock finishes its open requests for a bounded time, and the chart's grace period covers it | proposed 2026-11-27 |
-| [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27 |
+| [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27; in part replaced by 0011 |
 | [0010](0010-a-fresh-match-with-demo-gates-publishing.md) | Nothing is published without a fresh match with DEMO, and one differing run is drift | proposed 2026-11-27 |
+| [0011](0011-a-merge-to-main-is-a-release.md) | A push to main that passes is a release, and the workflow gives it its version and its tag | proposed 2026-12-03 |
