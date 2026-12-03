@@ -180,6 +180,20 @@ printf '%s' "$token" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --
 # or a plain 404. A registry that does not answer, refuses the login or answers anything else
 # has not said "absent", and the script ends. Use it as `x=$(remote_digest …)`, alone on its
 # line: only so does its failure end the script.
+# helm push, asked again when the registry fails it: ghcr.io has answered a push with
+# 'failed to perform "Tag" on destination: … not found' for a chart it had just taken. The push
+# is the same bytes under the same version each time.
+push_chart() {
+    for attempt in 1 2 3; do
+        if helm push "$1" "$charts"; then
+            return 0
+        fi
+        printf 'publish: helm push failed (attempt %s of 3)\n' "$attempt" >&2
+        [ "$attempt" = 3 ] || sleep $((attempt * 15))
+    done
+    fail "the registry did not take the chart $1"
+}
+
 remote_digest() {
     if found=$(crane digest "$1" 2> "$out/crane.err"); then
         printf '%s\n' "$found" | grep -Eqx 'sha256:[a-f0-9]{64}' \
@@ -257,7 +271,7 @@ if [ "$mode" = candidate ]; then
     E2E_CHART="$package" E2E_PULL_SECRET_FILE="$node_login/config.json" sh scripts/e2e.sh
 
     step "push the chart $version: the file that was installed"
-    helm push "$package" "$charts"
+    push_chart "$package"
     pushed=$(remote_digest "$chart_image:$version")
     [ -n "$pushed" ] || fail "the registry does not have the chart $version that was pushed"
 
@@ -310,7 +324,7 @@ else
     step "push the chart $version"
     # No tag is given: chart x.y.z runs image vx.y.z, as the chart has it.
     sh scripts/chart-package.sh "$version" '' "$digest" "$out"
-    helm push "$out/$chart_name-$version.tgz" "$charts"
+    push_chart "$out/$chart_name-$version.tgz"
     anonymous_chart "$version" || fail "chart $version cannot be pulled without a login"
 
     step "draft the GitHub release"
