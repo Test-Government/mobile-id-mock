@@ -42,7 +42,7 @@ GitHub.
 | `jq` on `renovate.json` | no rule switches automerge on ([below](#switching-automerge-on)) |
 | `scripts/image-scan.sh --check` | every accepted finding of the image scan has a reason and a date that has not passed |
 | `scripts/drift-test.sh` | the DEMO gate refuses what it should, against made-up verdicts and made-up runs, and tells a refusal from a gate that could not work; without `--test` it fails on every one of its test inputs; the verdict is written as documented; `scripts/demo-drift.sh` calls nothing outside the scheduled workflow, in a fork or on a re-run; the `sk-drift` issue keeps its form whatever DEMO answered: the report cannot end its code block, and a value of the verdict cannot write Markdown |
-| `scripts/publish-test.sh` | the version in the files is `x.y.z-SNAPSHOT` and the next release is the lowest free number from there, within a bound; the switch stands at 0 or 1; publishing is closed while it is off, in a made-up repository whatever it is here; with the switch open, in a made-up repository with stand-ins for the registry and for `gh` and a directory for the repository's tags: the order of a release (the image tag after everything in the registry, the git tag after the image tag, the GitHub release last), that a number a failed run left something under is passed over and never written, that a refused gate ends green and a failed one red, that a re-run and every ref but `main` are refused, that nothing is decided on a registry's unclear answer, and that the job's token is in the environment of the DEMO gate and of `gh` alone; from the text of the workflows, that `publish.yml` starts on a push to `main` only and runs one at a time, that no job written here restores a cache and that each installs the same devbox, named by version and checksum; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
+| `scripts/publish-test.sh` | the version in the files is `x.y.z-SNAPSHOT` and the next release is one more than the highest number taken, counted as a number, and at least the file's, so that a hole is not filled; the switch stands at 0 or 1; publishing is closed while it is off, in a made-up repository whatever it is here; with the switch open, in a made-up repository with stand-ins for the registry and for `gh` and a directory for the repository's tags: the order of a release (the image asked for without a login before a chart is pushed, the image tag after everything in the registry, the git tag after the image tag, the GitHub release last), that a number counts when only the registry has it, that a number a failed run left something under is never written, that a name the registry's list left out is found before anything is built, that a chart push the registry fails is tried three times and no more, that a private image ends the run before any chart is pushed, what a run leaves that fails at the GitHub release, that a refused gate ends green and a failed one red, that a re-run and every ref but `main` are refused, that nothing is decided on a registry's unclear answer, that "without a login" is an empty directory as the Docker configuration and as the place of helm's, that the job's token is in the environment of the DEMO gate and of `gh` alone, on the standard input of the two logins, and in no argument and no line of the output; from the text of the workflows, that `publish.yml` starts on a push to `main` only and runs one at a time, that its publishing job waits for `ci` and `e2e`, runs only here, for a push, on the first attempt and on `main`, and has exactly its four permissions, that no job written here restores a cache and that each installs the same devbox, named by version and checksum; and, from the text of `scripts/e2e.sh`, that it calls Gradle only where it was given no package, so never beside the publishing token |
 | `scripts/chart.sh` | the chart renders valid objects for two Kubernetes versions in four shapes, refuses what it must, agrees with the mock on version, user, settings and stop timeout, and a published package runs the image it was built with; the node image of the `e2e` cluster is the one of the kind in `devbox.lock` |
 | `./gradlew build` | the mock compiles and its tests pass, among them the three of "the mock is never wrong": SK's own client accepts it; its answers are the answers DEMO gave (the fixtures); and the certificate profiles of DEMO are in the fixtures, with the round trip that proves the tests' own certificates have them. That round trip proves that the reader and the builder of a profile agree, and nothing about DEMO; the comparison of a certificate from the test PKI with DEMO's profile needs a PKI to ask and is skipped here: `devbox run e2e` makes it |
 | `git diff --exit-code -- docs/openapi.json` | the committed OpenAPI document is the one the build writes from the annotations in the code |
@@ -174,14 +174,21 @@ The issue is never closed by a workflow.
 step that fails ends the job, and what stands behind it has not happened:
 
 1. the switch, the event (this repository, a push, first attempt, `main`), the DEMO gate;
-2. **the version**: the lowest `x.y.n` from the file's `x.y.z-SNAPSHOT` on that has no git tag
-   `vx.y.n`, no image tag `vx.y.n` and no chart `x.y.n` ([releasing.md](releasing.md#the-version)).
-   The git tags are read from the repository, the other two asked of the registry, one number
-   at a time;
+2. **the version**: `x.y.n` with `x.y` from the file's `x.y.z-SNAPSHOT` and `n` one more than
+   the highest patch number that a git tag `vx.y.n`, an image tag `vx.y.n` or a chart `x.y.n`
+   has, and at least `z` ([releasing.md](releasing.md#the-version)). The git tags are listed
+   from the repository (`git ls-remote`), the tags of the image and the versions of the chart
+   from the registry (`crane ls`). A package that does not exist yet has no tags, and only
+   the registry's "there is no such repository" says so: any other failure of a list ends the
+   job. The three names of the number chosen are then asked for one by one, and the job ends
+   if one exists;
 3. the image is built once, for linux/amd64 and linux/arm64, and pushed **by digest, without a
    tag**;
-4. each of the two platforms of that digest is scanned;
-5. the chart `x.y.n` is packaged, with image `vx.y.n` at that digest as its default, and that
+4. the image is fetched by its digest **without a login**. A private image package ends the
+   job here, before a chart exists: a chart that anybody can list is not to run an image that
+   only a login can pull. Nothing carries the number yet, and the next push takes it again;
+5. each of the two platforms of that digest is scanned;
+6. the chart `x.y.n` is packaged, with image `vx.y.n` at that digest as its default, and that
    file is installed on kind by `scripts/e2e.sh`. The node pulls the digest from the registry
    (a reference with a digest is resolved by the digest, so the tag need not exist yet), with
    the job's own login, so that the install does not depend on whether the package is public
@@ -192,24 +199,34 @@ step that fails ends the job, and what stands behind it has not happened:
    with DEMO's, is left out when the script is given a package: it reads the PKI and the
    fixtures, not the chart or the image, and the `e2e` job of the same run, whose token only
    reads, has made it for this commit;
-6. the same file is pushed as the chart;
-7. image and chart are fetched **without a login**, the image by its digest. Both are tried
-   before either fails the job, so one failed run names every package that is still private;
-8. the digest gets the tag `vx.y.n`;
-9. the git tag `vx.y.n` is made on the commit, through GitHub's API with the job's token;
-10. the GitHub release `vx.y.n` is published: the facts, then GitHub's generated notes.
+7. the same file is pushed as the chart; a push the registry fails is made again, three times
+   at most;
+8. the chart is fetched **without a login**. A private chart package ends the job here: the
+   chart stays, and its number is used up;
+9. the digest gets the tag `vx.y.n`;
+10. the git tag `vx.y.n` is made on the commit, through GitHub's API with the job's token, and
+    read back from the repository;
+11. the GitHub release `vx.y.n` is published: the facts, then GitHub's generated notes.
 
 The git tag is what says "this commit is release `x.y.n`", and it is made only when image and
 chart exist under that version and can be pulled. A job that fails on the way leaves, depending
 on how far it got, an untagged digest, a chart `x.y.n`, an image tag `vx.y.n`, or all of them
-with or without the git tag. None of it is written again: whatever number has a chart, an image
-tag or a git tag is passed over by the next run, which takes the next one. What has no git tag
-has no release, and nothing points a consumer at it.
+with or without the git tag. None of it is written again: the next run takes a number above
+every chart, image tag and git tag there is. What has no git tag has no release, and no
+release names it. A chart is visible without one, though: whatever lists the registry sees the
+chart of a failed run, and Helm without `--version` and Renovate take the highest version they
+find. The image such a chart runs is the digest that was scanned and installed, and it can be
+pulled; what it lacks is the tag and the release. A job that fails at step 11, or at the
+reading back of step 10, leaves a git tag without a GitHub release, which an owner repairs by
+hand ([releasing.md](releasing.md#when-a-release-fails) has every case).
 
 One run at a time: the workflow has one concurrency group and does not cancel a run in
-progress, so two merges never look for a free version at once. GitHub keeps one run waiting
-behind the one in progress. A waiting run that a newer push supersedes is cancelled by GitHub;
-its commit is released as part of the newer one, under one version.
+progress, so two merges never choose a version at once. GitHub keeps one run waiting behind the
+one in progress. A waiting run that a newer push supersedes is cancelled by GitHub; its commit
+is released as part of the newer one, under one version. A re-run joins the group like a new
+run: the re-run of an older run can take the place of a waiting run, whose commit is then
+released only with the next push, because the re-run itself publishes nothing. So a `publish`
+run is not re-run while another one waits.
 
 A job that fails before `scripts/publish.sh` starts, while it installs its tools, has done none
 of these steps, and no number is used. A re-run does not release the commit: the condition of
@@ -258,10 +275,12 @@ A required check guards a merge, not a push. What guards the push:
   push to `main` is its only trigger.
 - The gate runs before the registry is logged in to.
 - The git tag and the GitHub release come last, after image and chart exist and can be pulled.
-- An image tag, a chart version or a git tag that exists is never written again: its number is
-  passed over. "Exists" is asked strictly: only
-  the registry's answer "there is no such manifest" counts as absent. A registry that does not
-  answer, or answers anything else, ends the job.
+- The image is fetched without a login before the chart is pushed, the chart after its push.
+- An image tag, a chart version or a git tag that exists is never written again: a release's
+  number is above every one that exists, and each name is asked for once more before the
+  build. "Exists" is asked strictly: only the registry's answer "there is no such manifest"
+  counts as absent, and only "there is no such repository" as a package without tags. A
+  registry that does not answer, or answers anything else, ends the job.
 
 Tokens: the jobs that run the gate have `contents: read`. `release` has `contents: write`, for
 the git tag and the GitHub release, `packages: write`, `actions: read` and `issues: read`. No
@@ -324,8 +343,8 @@ release notes name, and `devbox run ci` fails until `e2e/kind-cluster.yaml` says
 version.
 
 Two things it proposes only half of, or that no check of the pull request tries. The devbox
-CLI that the publishing jobs and the DEMO check install is named in the workflows by version
-and by the SHA-256 of its binary (`devbox-version`, `sha256-checksum`): Renovate raises the
+CLI that the publishing job and the two jobs of the DEMO check install is named in the
+workflows by version and by the SHA-256 of its binary (`devbox-version`, `sha256-checksum`): Renovate raises the
 version, and a person replaces the checksum in the same pull request, in both workflows (the
 binary is the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release). Until
 then those jobs fail when they install, and publish nothing. The BuildKit image of
@@ -387,11 +406,12 @@ Then, in one pull request here:
 | Pushing anything under `.github/workflows/` | whoever can write a workflow can ask for a token that publishes |
 | Required checks, auto-merge | the organisation's tofu, applied by an owner ([above](#switching-automerge-on)) |
 | Installing Renovate's App | an owner's |
-| Making the two packages public after the first push | a new package on ghcr.io may come out private. `release` then pushes both, fails with a message that names each private package, and writes no tag; an owner makes them public (the package's settings), and the next push releases, under the next number |
+| Making the two packages public after the first push | a new package on ghcr.io may come out private. `release` fails with a message that names it: for the image before a chart is pushed, for the chart after its push and before any tag. An owner makes the package public (its settings), and the next push releases: under the same number after the image, under the next after the chart. Two packages that both come out private are two failed runs |
 | Reading an `sk-drift` issue, the harvest, closing the issue | whether DEMO changed is a judgement |
 | Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
 | Closing publishing, or opening it again (`OK_FLOW`) | a pull request, whose own `e2e` run has to pass with the line it changes |
-| Repairing a failed publish | a re-run publishes nothing by rule, also when the job failed before the script started: the next push to `main` releases, under the next free number |
+| Repairing a failed publish | a re-run publishes nothing by rule, also when the job failed before the script started: the next push to `main` releases, under a number above everything the failed run left. A run is not re-run while another waits: the re-run can take the waiting run's place |
+| The GitHub release of a run that failed at it | image, chart and git tag `vx.y.n` exist then; an owner runs `gh release create vx.y.n --verify-tag --generate-notes` ([releasing.md](releasing.md#when-a-release-fails)) |
 | Raising the test PKI (the chart version in `scripts/e2e.sh`, the image in `docker-compose.yml`) | the two change together, and the image's tags cannot be ordered by a tool |
 | Raising kind and its node image | the two change together, by a person, in one pull request |
 | The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
@@ -438,12 +458,15 @@ In the order in which it will first happen:
   like when it does not answer a GitHub runner.
 - `scripts/drift-gate.sh`: a refusal for any reason but "no run has left a verdict".
 - A release, every step that is its own: the git tags of the repository listed from the job
-  (`git ls-remote`, without a credential); a number found free, and one passed over; a chart
+  (`git ls-remote`, without a credential); the tags of the two packages listed (`crane ls`),
+  and what ghcr.io answers for a package that does not exist yet; a number chosen above what
+  a failed run left; a chart
   `x.y.z` whose default tag does not exist yet, installed on kind by its digest; the tag
   `vx.y.z` on the digest; the git tag made through the API with the job's token, which the
   organisation's tag ruleset has to allow and which GitHub has to allow for a commit that
   changes a workflow file; `gh release create --verify-tag --generate-notes` with the facts
-  before GitHub's notes; a second run waiting behind the first, and a waiting run superseded.
+  before GitHub's notes; a release made by hand for a git tag that has none; a second run
+  waiting behind the first, a waiting run superseded, and a re-run joining the group.
 - `publish.yml`: a second attempt publishing nothing; the check without a login for a package
   that came out private.
 

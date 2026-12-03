@@ -1,9 +1,10 @@
 # What happens on main: the gate once more, and then the release.
 # docs/pipeline.md tells it in words; the steps are scripts/publish.sh.
 #
-#   push to main   ci, e2e  ->  release: the next free version x.y.n, the image by digest,
-#                  installed on kind from the chart x.y.n that runs it, that chart pushed, the
-#                  image tag vx.y.n, the git tag vx.y.n, the GitHub release
+#   push to main   ci, e2e  ->  release: the version x.y.n above every one that exists, the
+#                  image by digest, fetched without a login, installed on kind from the chart
+#                  x.y.n that runs it, that chart pushed, the image tag vx.y.n, the git tag
+#                  vx.y.n, the GitHub release
 #
 # No tag starts anything here: the tag is what this workflow makes.
 #
@@ -36,9 +37,12 @@ on:
 
 permissions: {}
 
-# One run at a time, and none is stopped half-way: two merges never look for the next free
-# version at once. GitHub keeps one run waiting behind the one in progress; a waiting run that a
-# newer push supersedes is cancelled by GitHub, and its commit is released with the newer one.
+# One run at a time, and none is stopped half-way: two merges never choose a version at once.
+# GitHub keeps one run waiting behind the one in progress; a waiting run that a newer push
+# supersedes is cancelled by GitHub, and its commit is released with the newer one.
+# A re-run joins this group like a new run: the re-run of an older run can take the place of a
+# waiting run, and it publishes nothing, so the waiting run's commit is released only with the
+# next push. Do not re-run a run of this workflow while another one waits.
 concurrency:
   group: publish
   cancel-in-progress: false

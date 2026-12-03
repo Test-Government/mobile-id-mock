@@ -219,13 +219,15 @@ a release, what stays manual, and what has not happened even once.
 name.
 
 In short: **a merge to `main` is a release.** Every push to `main` that passes `ci`, `e2e` and
-the DEMO gate is published under the next version `x.y.z`: image
+the DEMO gate is published under the next version `x.y.z`, one above the highest that exists:
+image
 `ghcr.io/test-government/mobile-id-mock:vx.y.z`, to be pinned with its digest, and chart
 `x.y.z` at `oci://ghcr.io/test-government/charts/mobile-id-mock`, which runs that image by
 digest. The digest is scanned and installed on kind from that chart before it gets its tag;
 the workflow then makes the git tag `vx.y.z` and the GitHub release. The files keep
-`x.y.z-SNAPSHOT`; a person raises the minor or the major version by a pull request. There is
-no `latest`. Nothing is signed.
+`x.y.z-SNAPSHOT`; a person raises the minor or the major version by a pull request. A gap in
+the numbers is a run that failed, and its chart can be in the registry without a release: name
+the version of a release. There is no `latest`. Nothing is signed.
 
 ### What stands before a release
 
@@ -254,7 +256,7 @@ release:
    (`Test-Government/.github`) once each has reported, not by a click. They are not required
    today.
 5. Both packages on ghcr.io are public. While one is private a push fails with a message that
-   names it, before any tag.
+   names it: for the image before a chart is pushed, for the chart before any tag.
 6. The organisation's tag ruleset lets the workflow create a tag: `workflow_creates_tags` for
    this repository in the same tofu. Without it a push fails at the git tag, after image and
    chart are published.
