@@ -5,8 +5,11 @@
 #
 #   sh scripts/publish.sh release   on a push to main, after `ci` and `e2e` passed for the commit
 #
-# A push to main that passes is a release: the script gives it the next version, publishes
-# image and chart under it, makes the git tag and the GitHub release.
+# A push to main that passes is a release: the script gives it the next version and publishes
+# image and chart under it. A release is those two names in the registry. Nothing is written
+# to the repository: no git tag, no GitHub release. The commit of a version is in the image
+# (the label org.opencontainers.image.revision) and in the chart (the annotation of that name
+# in its Chart.yaml), and the run's summary has the facts.
 #
 # Before anything is pushed, in this order:
 #   1. the switch (scripts/ok-flow.sh). Closed: the script says so and ends well, having
@@ -18,42 +21,41 @@
 #
 # Then, in this order, and a step that fails ends it:
 #   a. the version. x.y is the file's (x.y.z-SNAPSHOT, scripts/version.sh); n is one more than
-#      the highest patch number of x.y that a git tag vx.y.n, an image tag vx.y.n or a chart
-#      x.y.n has, and at least the file's z. The repository and the registry are listed for
-#      it. A number below the highest is never taken, used or not: a release is never lower
-#      than one that exists, and a number that a failed run left something under, or whose
-#      tag or chart somebody deleted since, is not used again;
+#      the highest patch number of x.y that an image tag vx.y.n or a chart x.y.n has, and at
+#      least the file's z. The registry is listed for it, and nothing else is: a git tag is
+#      no input. A number below the highest is never taken, used or not: a release is never
+#      lower than one that exists, and a number that a failed run left something under, or
+#      whose tag or chart somebody deleted since, is not used again;
 #   b. the image is built once, for linux/amd64 and linux/arm64, and pushed BY DIGEST, without a
 #      tag. A digest nobody knows is not a release: nothing looks for it;
 #   c. the image is fetched by its digest without a login. Before the chart exists: a chart
 #      that anybody can list is not to run an image that only a login can pull;
 #   d. each platform of that digest is scanned;
-#   e. the chart x.y.n is packaged, with image vx.y.n at that digest as its default, and that
-#      file is installed on kind (scripts/e2e.sh), where the node pulls the digest from the
-#      registry;
+#   e. the chart x.y.n is packaged, with image vx.y.n at that digest as its default and the
+#      commit as an annotation, and that file is installed on kind (scripts/e2e.sh), where
+#      the node pulls the digest from the registry;
 #   f. the same file is pushed;
 #   g. the chart is fetched without a login;
-#   h. the digest gets the tag vx.y.n;
-#   i. the git tag vx.y.n is made on the commit, through GitHub's API. Only now: a git tag
-#      whose image or chart does not exist cannot come about;
-#   j. the GitHub release vx.y.n is published, with the facts and GitHub's generated notes.
+#   h. the digest gets the tag vx.y.n. This is the step that makes the release, and it is the
+#      last: an image tag vx.y.n whose chart does not exist, or cannot be pulled, cannot come
+#      about. The run's summary then says what was released.
 #
-# What is NOT here: no signature, no SBOM, no provenance attestation; no `latest` and no
-# floating tag. An image tag, a chart version or a git tag that exists is never written again:
+# What is NOT here: no git tag and no GitHub release, so no call of `gh` and no write to the
+# repository; no signature, no SBOM, no provenance attestation; no `latest` and no floating
+# tag. An image tag or a chart version that exists is never written again:
 # the number chosen is asked for by name once more before anything is built. "Exists" and
 # "what is there" are asked strictly: only the registry's "there is no such manifest" counts as
 # absent, and only its "there is no such repository" as an empty list.
 #
-# Needs GH_TOKEN (the job's token: contents: write, packages: write, actions: read,
+# Needs GH_TOKEN (the job's token: contents: read, packages: write, actions: read,
 # issues: read), GITHUB_ACTOR, GITHUB_REPOSITORY and Docker with buildx.
 #
 # GH_TOKEN is taken out of the environment before anything else runs, and given only to what
-# asks GitHub or the registry with it: the DEMO gate, `gh api` (the git tag) and
-# `gh release create` in their own environment, the two logins on their standard input, the
-# kind node's pull secret as a file. Nothing else this script starts has it in its
-# environment: not the build, not the scan, not helm, crane, git or kind. What the logins wrote
-# into the runner's Docker and Helm configuration is still there for them to read: the
-# registry is what they are for.
+# asks GitHub or the registry with it: the DEMO gate in its own environment, the two logins
+# on their standard input, the kind node's pull secret as a file. Nothing else this script
+# starts has it in its environment: not the build, not the scan, not helm, crane, git or
+# kind. What the logins wrote into the runner's Docker and Helm configuration is still there
+# for them to read: the registry is what they are for.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -66,9 +68,6 @@ charts=oci://ghcr.io/test-government/charts
 chart_name=mobile-id-mock
 # The chart as a registry knows it: an OCI artifact whose tag is the chart's version.
 chart_image=${charts#oci://}/$chart_name
-# What the git tag of release x.y.n is called: this, then x.y.n. The image's tag is vx.y.n
-# whatever stands here.
-git_tag_prefix=v
 platforms="linux/amd64 linux/arm64"
 # The BuildKit that builds what is published, by version and digest: without it buildx starts
 # whatever moby/buildkit:buildx-stable-1 is on the day. Renovate raises it (renovate.json).
@@ -218,27 +217,22 @@ anonymous_chart() {
 # --- a. the version --------------------------------------------------------------------------
 
 step "the version: one more than the highest that exists"
-# The git tags as the repository has them now, not as the checkout does, and the tags of the
-# two packages. The chart's tags are its versions.
-git ls-remote --tags --refs origin "refs/tags/$git_tag_prefix*" > "$out/git-tags.txt"
-git_tags=$(while read -r _ ref; do printf '%s\n' "${ref#"refs/tags/$git_tag_prefix"}"; done < "$out/git-tags.txt")
+# The tags of the two packages, and nothing of the repository: a git tag takes no number. The
+# chart's tags are its versions.
 image_tags=$(remote_tags "$image")
 chart_versions=$(remote_tags "$chart_image")
-version=$(printf '%s\n' "$git_tags" "$image_tags" "$chart_versions" | sh scripts/version.sh next)
+version=$(printf '%s\n' "$image_tags" "$chart_versions" | sh scripts/version.sh next)
 tag=v$version
-git_tag=$git_tag_prefix$version
 # Nothing is written twice: each name this run will write is asked for once more, by itself. A
 # list that left one out would otherwise end in a tag that is moved or a chart that is replaced.
-git ls-remote --tags --refs origin "refs/tags/$git_tag" > "$out/git-tag.txt"
-[ ! -s "$out/git-tag.txt" ] || fail "the git tag $git_tag exists, and the list of tags did not lead past it"
 existing=$(remote_digest "$image:$tag")
 [ -z "$existing" ] || fail "the image tag $tag exists ($existing), and the list of the image's tags did not lead past it"
 existing=$(remote_digest "$chart_image:$version")
 [ -z "$existing" ] || fail "the chart $version exists, and the list of the chart's versions did not lead past it"
-printf 'version %s: no git tag %s, no image tag %s, no chart %s, and none of a higher number in %s\n' \
-    "$version" "$git_tag" "$tag" "$version" "${version%.*}"
+printf 'version %s: no image tag %s, no chart %s, and none of a higher number in %s\n' \
+    "$version" "$tag" "$version" "${version%.*}"
 
-# --- b. to j. --------------------------------------------------------------------------------
+# --- b. to h. --------------------------------------------------------------------------------
 
 step "build the image for $platforms and push it by digest, without a tag"
 created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -273,8 +267,8 @@ for platform in $platforms; do
     sh scripts/image-scan.sh "registry:$image@$digest" "$platform"
 done
 
-step "package the chart $version, which runs $tag at that digest"
-sh scripts/chart-package.sh "$version" "$digest" "$out"
+step "package the chart $version, which runs $tag at that digest and names the commit"
+sh scripts/chart-package.sh "$version" "$digest" "$commit" "$out"
 package=$out/$chart_name-$version.tgz
 
 step "install that package on kind (scripts/e2e.sh): the node pulls the digest"
@@ -296,39 +290,28 @@ step "the chart can be pulled without a login"
 anonymous_chart "$version" \
     || fail "the chart ($chart_image) cannot be pulled without a login: a new package on ghcr.io may be private. An owner makes it public once (the package's settings on GitHub). The chart $version stays in the registry and is no release: its number is not used again, and the next push to main releases"
 
-step "tag the digest $tag"
+step "tag the digest $tag: the release"
+# The last write, and the one that makes $version a release: chart and image exist and can be
+# pulled by anybody. Whatever fails before this line leaves no image tag $tag.
 crane tag "$image@$digest" "$tag"
 tagged=$(remote_digest "$image:$tag")
 [ "$tagged" = "$digest" ] || fail "$image:$tag has the digest '$tagged', not $digest"
 
-step "the git tag $git_tag on $commit"
-# Through the API, with the job's token: the checkout has no credential to push with. GitHub
-# refuses a reference that exists, so this cannot move a tag. --raw-field: both values are
-# text, whatever they look like.
-GH_TOKEN=$token gh api --method POST "repos/${GITHUB_REPOSITORY:?}/git/refs" \
-    --raw-field "ref=refs/tags/$git_tag" --raw-field "sha=$commit" --silent
-git ls-remote --tags --refs origin "refs/tags/$git_tag" > "$out/git-tag.txt"
-[ "$(cut -f 1 "$out/git-tag.txt")" = "$commit" ] \
-    || fail "the repository's tag $git_tag is '$(cut -f 1 "$out/git-tag.txt")', not $commit"
-
-step "the GitHub release $git_tag"
+# The record on GitHub's side: the run's summary. The commit is in the image's label and in
+# the chart's annotation as well, where it stays when the run is gone.
 # shellcheck disable=SC2016 # the backticks are Markdown's, nothing is to expand
 {
+    printf 'Released `%s` of `%s`:\n\n' "$tag" "$commit"
     printf '| | |\n|---|---|\n'
-    printf '| Image | `%s:%s@%s` (%s) |\n' "$image" "$tag" "$digest" "$platforms"
-    printf '| Chart | `helm install mid %s/%s --version %s --set pki.baseUrl=…` |\n' "$charts" "$chart_name" "$version"
-    printf '| Commit | %s |\n' "$commit"
+    printf '| Image | `%s:%s@%s` (%s), each platform scanned |\n' "$image" "$tag" "$digest" "$platforms"
+    printf '| Chart | `%s/%s` version `%s`, which runs that digest and was installed on kind as that file: `helm install mid %s/%s --version %s --set pki.baseUrl=…` |\n' \
+        "$charts" "$chart_name" "$version" "$charts" "$chart_name" "$version"
+    printf '| Commit | [`%s`](%s/commit/%s), the label `org.opencontainers.image.revision` of the image and the annotation of that name in the chart |\n' \
+        "$commit" "$source_url" "$commit"
     printf '| DEMO | compared with the fixtures of this commit: %s |\n\n' "$(cat src/main/resources/demo-version.txt)"
-    printf 'Known gaps and differences: the README at this tag.\n'
-} > "$out/release-notes.md"
-# Published at once, not a draft. GitHub puts its generated notes, the pull requests merged
-# since the release before, after the text of the file. A failure here leaves image, chart and
-# git tag without a release: docs/releasing.md, "When a release fails", has the repair.
-GH_TOKEN=$token gh release create "$git_tag" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-    --title "mobile-id-mock $version" --notes-file "$out/release-notes.md" \
-    || fail "the GitHub release $git_tag was not made. Image, chart and git tag of $version exist: an owner makes the release by hand (docs/releasing.md, \"When a release fails\")"
-
-summary "Released \`$git_tag\` of \`$commit\`:"
-summary "- image \`$image:$tag@$digest\` ($platforms), each platform scanned"
-summary "- chart \`$charts/$chart_name\` version \`$version\`, which runs that digest and was installed on kind as that file"
-summary "- the git tag \`$git_tag\` and the GitHub release of that name"
+    printf 'The version is these two names in the registry: nothing was written to the repository, and no GitHub release was made. Known gaps and differences: the README at that commit.\n'
+} > "$out/release.md"
+cat "$out/release.md"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    cat "$out/release.md" >> "$GITHUB_STEP_SUMMARY"
+fi

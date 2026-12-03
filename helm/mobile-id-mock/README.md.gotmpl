@@ -161,9 +161,14 @@ image:
 - Every merge to `main` that passes its checks is published as the next version: chart `x.y.z`
   with image `vx.y.z` and its digest as the defaults.
 - A published chart has its image's digest as the default of `image.digest`.
+- A version has no git tag and no release notes. A published chart names the commit it was
+  built from, as the annotation `org.opencontainers.image.revision` in its `Chart.yaml`:
+  `helm show chart oci://ghcr.io/test-government/charts/mobile-id-mock --version x.y.z`. Its
+  image has a label of the same name with the same commit.
 - The values are a contract. A key that is renamed or removed is named in the title of the
-  pull request that does it, which the release's notes list, and raises the minor version
-  while the version is `0.y.z`, the major one after.
+  pull request that does it and raises the minor version while the version is `0.y.z`, the
+  major one after. Nothing lists such changes per version: what changed between two versions
+  is the history of `helm/mobile-id-mock/values.yaml` between their two commits.
 - The repository's README says under "What stands before a release" whether a version exists
   yet; until one does, the chart is installed from a checkout of the repository.
 

@@ -230,18 +230,34 @@ cat build/chart/package/files.txt
 
 step "a published package runs the image it was built with, by digest"
 # What scripts/publish.sh does with a real release, here with a made-up one. The script itself
-# checks what the package's defaults render.
+# checks what the package's defaults render and which commit its Chart.yaml names.
+made_up_digest=sha256:1111111111111111111111111111111111111111111111111111111111111111
+made_up_commit=2222222222222222222222222222222222222222
 rm -rf build/chart/published
-sh scripts/chart-package.sh 9.9.9 \
-    sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published
+sh scripts/chart-package.sh 9.9.9 "$made_up_digest" "$made_up_commit" build/chart/published
 for refused in 9.9.9-SNAPSHOT 9.9.9-dev.20260101000000.g0a1b2c3; do
-    if sh scripts/chart-package.sh "$refused" \
-        sha256:1111111111111111111111111111111111111111111111111111111111111111 build/chart/published 2> /dev/null; then
+    if sh scripts/chart-package.sh "$refused" "$made_up_digest" "$made_up_commit" build/chart/published 2> /dev/null; then
         fail "a package of the version $refused was made: nothing is published under one that is no release's"
     fi
 done
 tar -xzOf build/chart/published/mobile-id-mock-9.9.9.tgz mobile-id-mock/README.md | grep -q '^Chart version 9.9.9, ' \
     || fail "the README in the package does not carry the package's version"
+
+step "a published package names the commit it was built from"
+# No git tag names a release, so the package has to name its commit, and a whole one.
+for refused in "" 2222222 v9.9.9 main; do
+    if sh scripts/chart-package.sh 9.9.9 "$made_up_digest" "$refused" build/chart/published 2> /dev/null; then
+        fail "a package was made for the commit '$refused', which is no commit of 40 hexadecimal digits"
+    fi
+done
+# Read as a consumer does, without this repository's scripts. Helm writes the value with quotes
+# where YAML would read a number, as for this made-up commit.
+helm show chart build/chart/published/mobile-id-mock-9.9.9.tgz > build/chart/published/Chart.yaml
+grep -Eqx "  org\.opencontainers\.image\.revision: [\"']?${made_up_commit}[\"']?" build/chart/published/Chart.yaml \
+    || fail "helm show chart of the package does not name the commit it was built from (annotations, org.opencontainers.image.revision)"
+helm lint --strict build/chart/published/mobile-id-mock-9.9.9.tgz --set pki.baseUrl=http://pki.example.invalid:8082 > /dev/null \
+    || fail "the package with its annotation does not pass helm lint --strict"
+grep -F 'org.opencontainers.image.revision' build/chart/published/Chart.yaml
 
 step "README.md is what helm-docs writes"
 helm-docs --chart-search-root helm --log-level warning

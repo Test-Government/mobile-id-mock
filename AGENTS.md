@@ -32,12 +32,12 @@ without Docker cannot run it; say so, do not claim it.
 Both report on a pull request (`ci / ci`, `e2e / ci`) and are meant to be required checks.
 Neither is required today: that is made so in the organisation's tofu, after each has reported
 once. On `main` publishing waits for both, and **a merge to `main` is a release**: the push
-that passes is published under the next version, and the workflow makes the tag
-(`docs/releasing.md`). So a pull request is what a consumer gets, under its title.
-`docs/pipeline.md` has the whole pipeline; read it before changing a script it names. **No
-release has run**, and the last section of that page says what has: a claim that the choice of
-a version, the git tag, the GitHub release, a Renovate run or any other step it lists as never
-done works is a claim nobody has checked.
+that passes is published under the next version, as an image and a chart in the registry and
+nothing in git (`docs/releasing.md`). So a pull request is what a consumer gets, under its
+title. `docs/pipeline.md` has the whole pipeline; read it before changing a script it names.
+**No release has run**, and the last section of that page says what has: a claim that the
+choice of a version, the commit in a published chart, a Renovate run or any other step it
+lists as never done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
@@ -75,7 +75,8 @@ make a build pass.
 - **Never run `scripts/publish.sh`, and never weaken what stands before it**: the switch
   (`scripts/ok-flow.sh`), the DEMO gate (`scripts/drift-gate.sh`), "only this repository",
   "only the first attempt of a push to `main`", "one run at a time", "the image tag after the
-  scan and the install, the git tag after the image tag", "never write a tag or a version twice".
+  scan and the install, and last", "never write a tag or a version twice", "nothing is
+  written to the repository: no git tag, no GitHub release, a token that reads it".
   A change to one of them says in its pull request why publishing is still safe, and
   `docs/pipeline.md` changes with it.
 - **A change under `demo/` in the tests closes publishing** until a run of the DEMO check has
@@ -94,8 +95,9 @@ make a build pass.
   their own. Nothing of the kind is committed.
 - **Files say what is true now.** History goes in the commit message. `README.md` changes in the
   same commit as the behaviour it describes.
-- A person pushes changes under `.github/workflows/` and merges. Nobody tags: the publishing
-  workflow makes the tag `vx.y.z`, and no other tag is made.
+- A person pushes changes under `.github/workflows/` and merges. Nobody tags, the workflow
+  included: a release is an image tag and a chart version in the registry, and the repository
+  has no tag for it. Creating a tag is an organisation owner's, and no release needs one.
 - **An action is pinned by the commit of a release tag**, with the tag as a comment. Look the
   commit up (`git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag>`), or take it from
   the organisation's shared job; never write one from memory. `devbox run ci` refuses an

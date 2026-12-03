@@ -223,11 +223,14 @@ the DEMO gate is published under the next version `x.y.z`, one above the highest
 image
 `ghcr.io/test-government/mobile-id-mock:vx.y.z`, to be pinned with its digest, and chart
 `x.y.z` at `oci://ghcr.io/test-government/charts/mobile-id-mock`, which runs that image by
-digest. The digest is scanned and installed on kind from that chart before it gets its tag;
-the workflow then makes the git tag `vx.y.z` and the GitHub release. The files keep
-`x.y.z-SNAPSHOT`; a person raises the minor or the major version by a pull request. A gap in
-the numbers is a run that failed, and its chart can be in the registry without a release: name
-the version of a release. There is no `latest`. Nothing is signed.
+digest. The digest is scanned and installed on kind from that chart before it gets its tag,
+and that tag is what makes the version a release. Nothing of a release is in git: there is no
+git tag and no GitHub release, and the image (label) and the chart (annotation) name their
+commit as `org.opencontainers.image.revision`;
+[`docs/releasing.md`](docs/releasing.md#from-a-version-to-its-commit) has the commands. The
+files keep `x.y.z-SNAPSHOT`; a person raises the minor or the major version by a pull request.
+A gap in the numbers is a run that failed, and its chart can be in the registry without being
+a release: name the version of a release. There is no `latest`. Nothing is signed.
 
 ### What stands before a release
 
@@ -257,9 +260,6 @@ release:
    today.
 5. Both packages on ghcr.io are public. While one is private a push fails with a message that
    names it: for the image before a chart is pushed, for the chart before any tag.
-6. The organisation's tag ruleset lets the workflow create a tag: `workflow_creates_tags` for
-   this repository in the same tofu. Without it a push fails at the git tag, after image and
-   chart are published.
 
 ## API
 
@@ -591,8 +591,8 @@ without a verdict ends like one that matched.
 - **No release has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) the two
   checks have run, `devbox run ci` and `devbox run e2e`, on pull requests and on `main`; the
   DEMO check once, started by hand; and the publishing job as far as the tag on the image's
-  digest. The choice of a version, the git tag, the GitHub release and any Renovate run have
-  not. The list is at the end of that page.
+  digest. The choice of a version, a chart that names its commit, a digest tagged `vx.y.z`
+  and any Renovate run have not. The list is at the end of that page.
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
 - **The DEMO check has run once, and not on its schedule.** A run started by hand called DEMO

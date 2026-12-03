@@ -3,10 +3,10 @@
 #
 #   push to main   ci, e2e  ->  release: the version x.y.n above every one that exists, the
 #                  image by digest, fetched without a login, installed on kind from the chart
-#                  x.y.n that runs it, that chart pushed, the image tag vx.y.n, the git tag
-#                  vx.y.n, the GitHub release
+#                  x.y.n that runs it, that chart pushed, the image tag vx.y.n
 #
-# No tag starts anything here: the tag is what this workflow makes.
+# A release is those two names in the registry. No tag starts anything here, and this
+# workflow makes no git tag and no GitHub release: it writes nothing to the repository.
 #
 # The switch: scripts/publish.sh publishes nothing while OK_FLOW in scripts/ok-flow.sh is 0.
 # It is 1 (README, "What stands before a release").
@@ -19,7 +19,8 @@
 # - `release` cannot start unless `ci` and `e2e` of THIS run, so of this commit, passed:
 #   `needs`. A required check guards a merge, not a push; this guards the push;
 # - the jobs that run the branch's own gate have a read-only token; only the publishing job
-#   can write packages, tags and releases, and it runs on main, never on a branch.
+#   can write packages, and it runs on main, never on a branch. No job can write the
+#   repository: creating a tag stays with the organisation's owners.
 #
 # The publishing job installs devbox by version and by the checksum of its binary, not "latest".
 # Renovate proposes a new version (renovate.json); the checksum beside it is replaced by a person
@@ -70,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: write # the git tag and the GitHub release
+      contents: read # the checkout; nothing is written to the repository
       packages: write # push the image and the chart to ghcr.io
       actions: read # the verdicts of the DEMO check are artifacts of its runs
       issues: read # an open sk-drift issue closes the gate
