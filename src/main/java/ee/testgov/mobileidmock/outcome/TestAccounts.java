@@ -13,8 +13,12 @@ import java.util.Optional;
  * and national identity number. The built-in ones are the mock's own; none of them is a test number of
  * SK's DEMO service. More can be added while the mock runs ({@link #put}); they are in the memory of
  * the process, without a bound on their number. A built-in account can be given another result
- * ({@link #put}) and is set back to what it was built as by {@link #remove} and {@link #reset}; it
- * keeps its name and is never removed.
+ * ({@link #put}) and is set back to what it was built as by {@link #remove}; it keeps its name and is
+ * never removed.
+ *
+ * <p>The registry can be given accounts to start with ({@link #TestAccounts(List)}): each is set as
+ * {@link #put} sets it, in the order given. {@link #reset} goes back to the accounts the registry
+ * started with, so without any it leaves the built-in accounts as they were built.
  *
  * <p>The table of the built-in accounts is a rule: account {@code NN} (01 to 11) exists once per country.
  * <ul>
@@ -40,6 +44,10 @@ public final class TestAccounts {
                           String givenName, String surname, boolean builtIn) {
     }
 
+    /** An account to start with: what {@link #put} takes. */
+    public record Start(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname) {
+    }
+
     /**
      * What a {@link #remove} answered with.
      *
@@ -52,9 +60,12 @@ public final class TestAccounts {
     /**
      * What a {@link #reset} did.
      *
-     * @param left the accounts that were left when it was done
+     * @param removed the added accounts there were, those the registry started with among them
+     * @param setBack the built-in accounts that had another result than they were built with
+     * @param started the accounts the registry started with, which were set again after that
+     * @param left    the accounts that were left when it was done
      */
-    public record Reset(int removed, int setBack, List<Account> left) {
+    public record Reset(int removed, int setBack, int started, List<Account> left) {
     }
 
     private static final String ESTONIA = "+372";
@@ -80,12 +91,32 @@ public final class TestAccounts {
     private final Map<String, Account> added = new LinkedHashMap<>();
     /** The number in the label of the account added last: it counts up for the life of the process. */
     private int lastAdded;
+    /** What {@link #added} and {@link #changed} held when the registry was made, and how many accounts it was given. */
+    private final Map<String, Account> addedAtStart;
+    private final Map<String, Account> changedAtStart;
+    private final int started;
 
+    /** The built-in accounts and no other. */
     public TestAccounts() {
+        this(List.of());
+    }
+
+    /**
+     * The built-in accounts, and the given ones set as {@link #put} sets them, in their order: the
+     * added ones among them have the labels {@code A1}, {@code A2} and so on, whenever the registry
+     * is made from the same list.
+     */
+    public TestAccounts(List<Start> start) {
         for (int number = 1; number <= RESULTS.length; number++) {
             add("EE", ESTONIA, "30001010", number);
             add("LT", LITHUANIA, "30001015", number);
         }
+        for (Start account : start) {
+            put(account.phoneNumber(), account.nationalIdentityNumber(), account.endResult(), account.givenName(), account.surname());
+        }
+        addedAtStart = new LinkedHashMap<>(added);
+        changedAtStart = new HashMap<>(changed);
+        started = start.size();
     }
 
     /** All built-in accounts as they were built: 01 of Estonia, 01 of Lithuania, 02 of Estonia, and so on. */
@@ -164,14 +195,20 @@ public final class TestAccounts {
         }
     }
 
-    /** Removes every added account and sets every built-in one back to what it was built as. */
+    /**
+     * Goes back to the accounts the registry started with: removes every added account, sets every
+     * built-in one back to what it was built as, and then sets again what it was given to start
+     * with, under the labels those accounts had then.
+     */
     public Reset reset() {
         synchronized (added) {
             int removed = added.size();
             int setBack = changed.size();
             added.clear();
             changed.clear();
-            return new Reset(removed, setBack, listedLocked());
+            added.putAll(addedAtStart);
+            changed.putAll(changedAtStart);
+            return new Reset(removed, setBack, started, listedLocked());
         }
     }
 

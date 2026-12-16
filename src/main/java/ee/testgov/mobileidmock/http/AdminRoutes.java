@@ -1,5 +1,6 @@
 package ee.testgov.mobileidmock.http;
 
+import ee.testgov.mobileidmock.config.MockConfig;
 import ee.testgov.mobileidmock.dto.AccountRequest;
 import ee.testgov.mobileidmock.outcome.EndResult;
 import ee.testgov.mobileidmock.outcome.TestAccounts;
@@ -23,8 +24,10 @@ import java.util.stream.Collectors;
 /**
  * The mock's own routes for its accounts, outside the Mobile-ID API: list them, add one, replace one,
  * remove an added one (docs/adr/0012). An account is named by its pair in the path, the identity number
- * first. A built-in account can be replaced and is never removed: DELETE and reset set it back to what
- * it was built as. Nobody is asked for a credential, as everywhere in the mock.
+ * first. A built-in account can be replaced and is never removed: DELETE sets it back to what it was
+ * built as. A reset goes back to the accounts the mock started with: the built-in ones as they were
+ * built, and those of the accounts file if there is one (docs/adr/0013). Nobody is asked for a
+ * credential, as everywhere in the mock.
  *
  * <p>The log names an added account by its label, like a built-in one. The pair of a request that
  * matched one of these routes is in no log line: the access log has the route.
@@ -96,17 +99,34 @@ public final class AdminRoutes {
     private static void put(Context ctx, TestAccounts accounts) {
         Pair pair = Pair.of(ctx);
         AccountRequest request = ctx.bodyAsClass(AccountRequest.class);
-        EndResult endResult = endResult(request.endResult());
-        String givenName = name("givenName", request.givenName(), TestAccounts.GIVEN_NAME);
-        String surname = name("surname", request.surname(), TestAccounts.SURNAME);
-        accounts.builtIn(pair.phoneNumber(), pair.nationalIdentityNumber()).ifPresent(builtIn -> {
+        TestAccounts.Start checked = checked(accounts, pair.phoneNumber(), pair.nationalIdentityNumber(),
+                request.endResult(), request.givenName(), request.surname());
+        Account account = accounts.put(checked.phoneNumber(), checked.nationalIdentityNumber(), checked.endResult(),
+                checked.givenName(), checked.surname());
+        log.info("account {} is set and ends as {}", account.label(), account.endResult());
+        Answers.json(account).send(ctx);
+    }
+
+    /**
+     * What an account is held to before it is set, by a {@code PUT} and by an entry of the accounts
+     * file alike: the form of the pair, an end result the mock has, names as {@link #name} keeps
+     * them, and for the pair of a built-in account the name it was built with.
+     *
+     * @return the account as it is to be set
+     * @throws BadRequestException with the reason, which holds nothing of the pair or the names
+     */
+    public static TestAccounts.Start checked(TestAccounts accounts, String phoneNumber, String nationalIdentityNumber,
+                                             String endResultName, String givenNameGiven, String surnameGiven) {
+        RequestValidation.pair(phoneNumber, nationalIdentityNumber);
+        EndResult endResult = endResult(endResultName);
+        String givenName = name("givenName", givenNameGiven, TestAccounts.GIVEN_NAME);
+        String surname = name("surname", surnameGiven, TestAccounts.SURNAME);
+        accounts.builtIn(phoneNumber, nationalIdentityNumber).ifPresent(builtIn -> {
             if (!builtIn.givenName().equals(givenName) || !builtIn.surname().equals(surname)) {
                 throw new BadRequestException(BUILT_IN_NAME);
             }
         });
-        Account account = accounts.put(pair.phoneNumber(), pair.nationalIdentityNumber(), endResult, givenName, surname);
-        log.info("account {} is set and ends as {}", account.label(), account.endResult());
-        Answers.json(account).send(ctx);
+        return new TestAccounts.Start(phoneNumber, nationalIdentityNumber, endResult, givenName, surname);
     }
 
     @OpenApi(summary = "Remove an added account, or set a built-in one back to what it was built as", tags = "Admin",
@@ -134,13 +154,19 @@ public final class AdminRoutes {
         answer(ctx, removed.map(TestAccounts.Removal::account));
     }
 
-    @OpenApi(summary = "Remove every added account and set every built-in one back", tags = "Admin",
-            description = "Answers the list of the accounts that are left: the built-in ones as they were built.",
+    @OpenApi(summary = "Go back to the accounts the mock started with", tags = "Admin",
+            description = "Removes every added account, sets every built-in one back to what it was built as and then sets "
+                    + "the accounts of ACCOUNTS_FILE again, if the mock was started with one. Answers the list that is left.",
             path = "/admin/accounts/reset", methods = HttpMethod.POST,
             responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = Accounts.class)))
     private static void reset(Context ctx, TestAccounts accounts) {
         TestAccounts.Reset reset = accounts.reset();
-        log.info("{} added account(s) removed, {} built-in account(s) set back", reset.removed(), reset.setBack());
+        if (reset.started() == 0) {
+            log.info("{} added account(s) removed, {} built-in account(s) set back", reset.removed(), reset.setBack());
+        } else {
+            log.info("{} added account(s) removed, {} built-in account(s) set back, {} account(s) of {} set again",
+                    reset.removed(), reset.setBack(), reset.started(), MockConfig.ACCOUNTS_FILE);
+        }
         Answers.json(reset.left()).send(ctx);
     }
 

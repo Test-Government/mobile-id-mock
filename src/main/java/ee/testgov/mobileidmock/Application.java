@@ -59,7 +59,15 @@ public final class Application {
 
     static void main() {
         MockConfig config = MockConfig.fromEnv();
-        Javalin app = create(config);
+        Javalin app;
+        try {
+            app = create(config);
+        } catch (AccountsFile.RefusedException e) {
+            // A mock with some of its accounts fails tests far from the cause: it does not start.
+            log.error("Not started: {}", e.getMessage());
+            System.exit(1);
+            return;
+        }
         // SIGTERM and SIGINT: stop() lets the open requests finish first (GracefulStop).
         Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "stop"));
         app.start(config.port());
@@ -73,20 +81,28 @@ public final class Application {
     /**
      * Builds the Javalin application without starting it, so tests can drive it on a random port.
      * Its {@code stop()} is the graceful one: {@link GracefulStop} runs before the server stops.
+     *
+     * @throws AccountsFile.RefusedException if the configuration names an accounts file that cannot be used
      */
     public static Javalin create(MockConfig config) {
+        TestAccounts accounts = accounts(config);
         MockMetrics metrics = new MockMetrics();
-        return create(config, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout(), metrics), metrics);
+        return create(config, accounts, new EidTestPkiCertificateProvider(config.pkiBaseUrl(), config.pkiCa(), config.pkiTimeout(), metrics), metrics);
     }
 
     /** Overload allowing a substitute {@link CertificateProvider} (used by tests). */
     public static Javalin create(MockConfig config, CertificateProvider certificateProvider) {
-        return create(config, certificateProvider, new MockMetrics());
+        TestAccounts accounts = accounts(config);
+        return create(config, accounts, certificateProvider, new MockMetrics());
     }
 
-    private static Javalin create(MockConfig config, CertificateProvider certificateProvider, MockMetrics metrics) {
+    /** Read before anything is built that would have to be closed: a file that is refused leaves nothing behind. */
+    private static TestAccounts accounts(MockConfig config) {
+        return config.accountsFile().isBlank() ? new TestAccounts() : AccountsFile.read(config.accountsFile());
+    }
+
+    private static Javalin create(MockConfig config, TestAccounts accounts, CertificateProvider certificateProvider, MockMetrics metrics) {
         InMemorySessionStore store = new InMemorySessionStore(config.sessionTtl());
-        TestAccounts accounts = new TestAccounts();
         SessionService sessions = new SessionService(store, config,
                 new OutcomeEngine(accounts), certificateProvider, new Signer());
         metrics.sessionsLive(store, InMemorySessionStore::live);

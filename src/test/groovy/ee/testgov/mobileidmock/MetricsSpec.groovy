@@ -200,7 +200,7 @@ class MetricsSpec extends MockSpec {
             }
         }.start(0)
         def config = new MockConfig(0, "http://localhost:${pki.port()}", "community-eidq2021e", Duration.ofSeconds(5),
-                MockConfig.DEMO_RP_UUID, MockConfig.DEMO_RP_NAME, Duration.ZERO, Duration.ofMinutes(5), Duration.ofSeconds(5))
+                MockConfig.DEMO_RP_UUID, MockConfig.DEMO_RP_NAME, Duration.ZERO, Duration.ofMinutes(5), Duration.ofSeconds(5), "")
         app = Application.create(config)
         app.start(0)
         port = app.port()

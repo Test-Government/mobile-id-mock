@@ -15,7 +15,8 @@ public record MockConfig(
         String relyingPartyName,
         Duration completionDelay,
         Duration sessionTtl,
-        Duration stopTimeout
+        Duration stopTimeout,
+        String accountsFile
 ) {
 
     /** MID REST base path the mock serves under, matching the real DEMO service ({@code tsp.demo.sk.ee/mid-api}). */
@@ -31,6 +32,9 @@ public record MockConfig(
      */
     public static final long DEFAULT_STOP_TIMEOUT_MS = 20_000;
 
+    /** The variable that names the file of accounts to start with. Empty, the default: no file. */
+    public static final String ACCOUNTS_FILE = "ACCOUNTS_FILE";
+
     /** Defaults suitable for local/test use without any environment configuration. */
     public static MockConfig defaults() {
         return new MockConfig(
@@ -42,7 +46,8 @@ public record MockConfig(
                 DEMO_RP_NAME,
                 Duration.ofSeconds(1),
                 Duration.ofMinutes(5),
-                Duration.ofMillis(DEFAULT_STOP_TIMEOUT_MS)
+                Duration.ofMillis(DEFAULT_STOP_TIMEOUT_MS),
+                ""
         );
     }
 
@@ -58,7 +63,8 @@ public record MockConfig(
                 value("RP_NAME", d.relyingPartyName()),
                 Duration.ofMillis(longValue("COMPLETION_DELAY_MS", d.completionDelay().toMillis())),
                 Duration.ofMinutes(longValue("SESSION_TTL_MINUTES", d.sessionTtl().toMinutes())),
-                Duration.ofMillis(longValue("STOP_TIMEOUT_MS", d.stopTimeout().toMillis()))
+                Duration.ofMillis(longValue("STOP_TIMEOUT_MS", d.stopTimeout().toMillis())),
+                value("ACCOUNTS_FILE", d.accountsFile())
         );
     }
 

@@ -31,8 +31,8 @@
     "/admin/accounts/reset" : {
       "post" : {
         "tags" : [ "Admin" ],
-        "summary" : "Remove every added account and set every built-in one back",
-        "description" : "Answers the list of the accounts that are left: the built-in ones as they were built.",
+        "summary" : "Go back to the accounts the mock started with",
+        "description" : "Removes every added account, sets every built-in one back to what it was built as and then sets the accounts of ACCOUNTS_FILE again, if the mock was started with one. Answers the list that is left.",
         "responses" : {
           "200" : {
             "description" : "OK",

@@ -42,7 +42,7 @@ The mock is configured by environment variables, and so is the chart:
 | Values | Variables | |
 |---|---|---|
 | `pki.baseUrl`, `pki.ca`, `pki.timeoutMs` | `PKI_BASE_URL`, `PKI_CA`, `PKI_TIMEOUT_MS` | the connection to the test PKI |
-| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`, `STOP_TIMEOUT_MS` | under the variable's own name, typed by the schema |
+| `config.<NAME>` | `RP_UUID`, `RP_NAME`, `COMPLETION_DELAY_MS`, `SESSION_TTL_MINUTES`, `STOP_TIMEOUT_MS`, `ACCOUNTS_FILE` | under the variable's own name, typed by the schema |
 | `extraEnv` | any other | Kubernetes `env` entries, as written |
 | none | `PORT` | fixed at 8080 inside the pod; `service.port` is the port others call |
 
@@ -53,7 +53,9 @@ The mock is configured by environment variables, and so is the chart:
   version of the mock. An entry that names a variable from the table is refused: it would stand
   twice in the pod.
 - A change of any of these is a change of the pod template: `helm upgrade` replaces the pod.
-  `helm rollback` returns to the previous values the same way.
+  `helm rollback` returns to the previous values the same way. Not so the content of the file
+  `config.ACCOUNTS_FILE` names, which is not the chart's
+  ([Accounts from a file](#accounts-from-a-file)).
 - With `--set`, a value that looks like a number is read as one. Use `--set-string` for a tag or
   a relying party name made of digits: `--set-string image.tag=20261127`.
 - The addresses inside a certificate (issuer, CRL, OCSP) are set on the PKI, not here. They have
@@ -75,7 +77,37 @@ The mock keeps its sessions in the memory of the process. This decides three thi
   Roll the mock between test runs, not during one.
 
 Accounts added or replaced over `/admin/accounts` are in the memory of the process as well and
-are gone with the pod: a test run sets its accounts again after a rollout.
+are gone with the pod: a test run sets its accounts again after a rollout, or the mock starts
+with them from a file.
+
+### Accounts from a file
+
+`config.ACCOUNTS_FILE` is the absolute path of a JSON file of accounts the mock sets at every
+start (the repository's README, "Accounts from a file", has the format). The chart mounts no file and
+renders no ConfigMap: the accounts are the deployment's, not the chart's. Create a ConfigMap, or
+a Secret where the numbers are not for everybody who can read ConfigMaps in the namespace, and
+mount it:
+
+```yaml
+config:
+  ACCOUNTS_FILE: /accounts/accounts.json
+extraVolumes:
+  - name: accounts
+    configMap:
+      name: example-accounts
+extraVolumeMounts:
+  - name: accounts
+    mountPath: /accounts
+    readOnly: true
+```
+
+- **A file the mock cannot use keeps the pod from starting**: a wrong path, text that is not
+  the format, an entry it refuses. The container ends with exit code 1, the pod restarts and
+  never becomes ready, and its log has one line that begins `Not started: ACCOUNTS_FILE`.
+- **A changed ConfigMap reaches the mock at its next start.** The chart does not know the
+  ConfigMap and does not roll the pod for it: restart the Deployment.
+- **Not run on a cluster.** The gate renders these values (`ci/all-on-values.yaml`);
+  `scripts/e2e.sh` installs the chart without a file.
 
 The mock also keeps each certificate for as long as it runs, and the PKI forgets the
 certificates it issued when it restarts. **Restart the mock after the PKI**
@@ -186,6 +218,7 @@ keys, also under `image`, `pki`, `config`, `service`, `metrics`, `serviceAccount
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity of the mock's pod. |
+| config.ACCOUNTS_FILE | string | `""` | Absolute path, inside the container and without white space, of a JSON file of accounts the mock starts with; empty for none. The chart mounts no file: put the file's ConfigMap or Secret into `extraVolumes` and `extraVolumeMounts`. A path without a usable file keeps the pod from starting, and its log says why. |
 | config.COMPLETION_DELAY_MS | int | `1000` | Milliseconds from the creation of a session to its completion. A status poll waits until then. |
 | config.RP_NAME | string | `"DEMO"` | The relying party name the mock accepts, in any letter case. |
 | config.RP_UUID | string | `"00000000-0000-0000-0000-000000000000"` | The relying party UUID the mock accepts, compared case-sensitively. |

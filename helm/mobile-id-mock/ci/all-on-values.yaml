@@ -13,6 +13,7 @@ pki:
   ca: community-example
   timeoutMs: 2500
 config:
+  ACCOUNTS_FILE: /accounts/accounts.json
   RP_UUID: 11111111-1111-1111-1111-111111111111
   RP_NAME: EXAMPLE
   COMPLETION_DELAY_MS: 0
@@ -99,9 +100,15 @@ priorityClassName: example-priority
 extraVolumes:
   - name: extra
     emptyDir: {}
+  - name: accounts
+    configMap:
+      name: example-accounts
 extraVolumeMounts:
   - name: extra
     mountPath: /extra
+    readOnly: true
+  - name: accounts
+    mountPath: /accounts
     readOnly: true
 tests:
   enabled: true

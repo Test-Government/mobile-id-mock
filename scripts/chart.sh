@@ -200,7 +200,8 @@ ct lint --config "$chart/ci/ct.yaml" --charts "$chart"
 step "the chart's environment is the mock's"
 # The variables the default render sets are the variables MockConfig reads, no more and no fewer,
 # and their values are the defaults of the README's configuration table (but for the two the
-# chart decides: PORT and PKI_BASE_URL are compared by name only).
+# chart decides: PORT and PKI_BASE_URL are compared by name only). Quotes are dropped on both
+# sides: an empty default is "" in the table and in the render.
 helm template gate "$chart" -f "$chart/ci/default-values.yaml" --show-only templates/deployment.yaml \
     | awk '$1 == "-" && $2 == "name:" { name = $3 } $1 == "value:" && name != "" { gsub(/"/, "", $2); print name, $2; name = "" }' \
     | sort > build/chart/env-chart.txt
@@ -210,7 +211,7 @@ sed -n 's/.*[vV]alue("\([A-Z_]*\)".*/\1/p' src/main/java/ee/testgov/mobileidmock
 cut -d' ' -f1 build/chart/env-chart.txt | diff - build/chart/env-mock.txt \
     || fail "the variables the chart sets (<) are not the variables MockConfig reads (>)"
 # shellcheck disable=SC2016 # the backticks are the README's, nothing is to expand
-sed -n 's/^| `\([A-Z_]*\)` *| `\([^`]*\)` *|.*/\1 \2/p' README.md | sort > build/chart/env-readme.txt
+sed -n 's/^| `\([A-Z_]*\)` *| `\([^`]*\)` *|.*/\1 \2/p' README.md | tr -d '"' | sort > build/chart/env-readme.txt
 grep -vE '^(PORT|PKI_BASE_URL) ' build/chart/env-chart.txt > build/chart/env-chart-defaults.txt
 grep -vE '^(PORT|PKI_BASE_URL) ' build/chart/env-readme.txt | diff build/chart/env-chart-defaults.txt - \
     || fail "the chart's defaults (<) are not the defaults in README.md, Configuration (>)"

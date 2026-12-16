@@ -1,6 +1,8 @@
 # 0012 Accounts can be added and replaced at run time over an admin API; a reset sets the built-in ones back
 
-Status: proposed 2026-12-14
+Status: proposed 2026-12-14; in part replaced by
+[0013](0013-accounts-from-a-file-at-start.md): a mock can start with accounts from a file, which
+a restart does not lose, and a reset goes back to what the mock started with. The rest stands.
 
 ## Context
 

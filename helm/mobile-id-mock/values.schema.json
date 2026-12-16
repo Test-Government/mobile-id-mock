@@ -77,6 +77,7 @@
       "description": "The mock's settings under the names of its environment variables. A name that is not listed here is refused: a variable the chart does not know goes into extraEnv.",
       "additionalProperties": false,
       "properties": {
+        "ACCOUNTS_FILE": {"type": "string", "pattern": "^$|^/\\S*$"},
         "RP_UUID": {"type": "string", "minLength": 1},
         "RP_NAME": {"type": "string", "minLength": 1},
         "COMPLETION_DELAY_MS": {"type": "integer", "minimum": 0},

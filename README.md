@@ -3,7 +3,7 @@
 Local/CI mock of SK's [Mobile-ID (MID) REST API](https://github.com/SK-EID/MID), standing in for the
 DEMO service (`https://tsp.demo.sk.ee/mid-api`). Covers the certificate request, signing and
 authentication with their status polls, and the version. Its answers are DEMO's answers; its users are
-its own, and a test run can add more ([Adding accounts](#adding-accounts)). Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
+its own, and a test run or a file read at start-up can add more ([Adding accounts](#adding-accounts)). Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
 package layout).
 
 For test environments only, never for production. A community project: not a product of SK ID
@@ -333,7 +333,8 @@ The signature is made over the submitted hash itself, never hashed again: ECDSA 
 
 The mock has its own users (`outcome/TestAccounts`); none of them is a test number of DEMO. An account
 is the pair of phone number and national identity number, and its outcome is the one of this table
-until somebody replaces it ([Adding accounts](#adding-accounts)). Account `NN` exists once per country:
+until somebody replaces it ([Adding accounts](#adding-accounts)) or unless the file the mock starts
+with says otherwise ([Accounts from a file](#accounts-from-a-file)). Account `NN` exists once per country:
 
 | `NN` | Estonia: phone / identity number | Lithuania: phone / identity number | Session result |
 | --- | --- | --- | --- |
@@ -376,7 +377,7 @@ pair, the identity number first:
 | `GET /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | that account, built-in or added: `{label, nationalIdentityNumber, phoneNumber, endResult, givenName, surname, builtIn}` |
 | `PUT /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | adds the account, or replaces the account that has the pair, built-in or added, and answers it. Body: `{endResult, givenName, surname}` |
 | `DELETE /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | removes the added account and answers it; sets a built-in account back to what it was built as and answers that |
-| `POST /admin/accounts/reset` | removes every added account, sets every built-in one back and answers the list that is left |
+| `POST /admin/accounts/reset` | goes back to the accounts the mock started with and answers that list: removes every added account, sets every built-in one back and, when the mock started with a file, sets the file's accounts again |
 
 ```sh
 curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content-Type: application/json' -d '{"endResult":"USER_CANCELLED"}'
@@ -391,9 +392,10 @@ curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content
   country of the certificate follows the phone number. A session that exists is not changed by
   adding, replacing or removing an account.
 - **A built-in account can be given another result and cannot be removed.** After a `PUT` it
-  keeps its label, its place in the list and its name, and `builtIn` stays `true`. `DELETE` and
-  `reset` set it back to what it was built as. The table above is true of a mock that was just
-  started or reset; `GET /admin/accounts` says what a running one does.
+  keeps its label, its place in the list and its name, and `builtIn` stays `true`. `DELETE`
+  sets it back to what it was built as, and so does `reset` unless the mock started with a file
+  that gives it another result. The table above is true of a mock without such a file that was
+  just started or reset; `GET /admin/accounts` says what a running one does.
 - **The name of a built-in account cannot be changed**: a `PUT` that gives one another name is
   400 with `The name of a built-in account cannot be changed`. A certificate issued under
   another name would stay in the PKI, and no reset of the mock would take it back.
@@ -408,7 +410,8 @@ curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content
   run added included, and nothing bounds their number.
 - **Added accounts and the result a built-in one was given are in the memory of the process**
   and are gone when it ends. `PUT` answers
-  the same however often it is sent, so a test run adds its accounts at its start.
+  the same however often it is sent, so a test run adds its accounts at its start. Accounts a
+  mock should have after every start go into a file: [Accounts from a file](#accounts-from-a-file).
 - **The name is used when the PKI issues the certificate, and not after.** The mock asks the
   PKI for the leaf of an identity number first and has one issued only when there is none, and
   it keeps a leaf for as long as it runs. An identity number the PKI already has a leaf for
@@ -416,6 +419,54 @@ curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content
   certificate the mock has served.
 - **Whose number an added pair is, is up to whoever adds it.** The mock's own accounts are
   nobody's; use pairs made by their rule (a number above 11) unless a test needs others.
+
+### Accounts from a file
+
+`ACCOUNTS_FILE` names a JSON file of accounts the mock sets before it listens
+([ADR 0013](docs/adr/0013-accounts-from-a-file-at-start.md)), so that a restart does not lose
+them. Without the variable there is no file and nothing here applies.
+
+```json
+{"accounts": [
+  {"nationalIdentityNumber": "30001010124", "phoneNumber": "+37200900012", "endResult": "USER_CANCELLED"},
+  {"nationalIdentityNumber": "30001015131", "phoneNumber": "+37000900013", "endResult": "OK", "givenName": "MARI", "surname": "TAMM"}
+]}
+```
+
+```sh
+ACCOUNTS_FILE=accounts.json java -jar build/libs/mobile-id-mock-*-all.jar
+docker run --rm -p 8080:8080 -v "$PWD/accounts.json:/accounts.json:ro" -e ACCOUNTS_FILE=/accounts.json mobile-id-mock:local
+```
+
+- **The file has the shape of the list.** What `GET /admin/accounts` answers is such a file, so
+  the accounts of a running mock can be saved and given to the next one. Members the mock does
+  not read, `label` and `builtIn` among them, are ignored. The text is UTF-8, with or without
+  a byte order mark, and has nothing after the object.
+- **An entry is a `PUT` of that account** and is held to the same: the form of the pair, an
+  `endResult` of the mock's, names without control characters and kept without the white space
+  around them. An entry for a built-in pair gives that account the entry's result and has the
+  built-in name or none.
+- **The accounts of the file are added accounts**, with `builtIn` false and the labels `A1`,
+  `A2` and so on in the order of the file, the same at every start. The list has them after the
+  built-in accounts and before those added over the routes, whose labels go on counting.
+- **They can be replaced and removed over the routes like any added account**, until the next
+  reset or restart. **`reset` goes back to what the mock started with**: the built-in accounts
+  and the file's, each as the file has it. A test run that resets when it is done leaves a
+  shared mock with the accounts its deployment gave it.
+- **A file the mock cannot use stops it.** It ends with exit code 1 and one line,
+  `Not started: ACCOUNTS_FILE <path>: <reason>`, when the value is no path or names a
+  directory, the file is not there or cannot be read, is not JSON of this shape, has text after
+  the object, has an entry a `PUT` would refuse, or names one pair twice. White space around
+  the value is not part of the path. The
+  reason names the entry by its position (`entry 3: endResult must not be null`) and has no
+  number and no name of it. No account of a refused file is set.
+- **The file is read once.** A changed file is the mock's after its next start.
+- **In the log**: one line with the number of accounts read and the path, then every account
+  of the file by its label, as after a `PUT`.
+- **The numbers are whoever's wrote the file**, as with a `PUT`. No file of accounts is part of
+  this repository or of the image. On Kubernetes the file is a ConfigMap or a Secret of the
+  deployment, mounted with the chart's `extraVolumes`
+  ([chart README](helm/mobile-id-mock/README.md#accounts-from-a-file)).
 
 ### What is on the wire
 
@@ -457,6 +508,7 @@ puts its pair in the log.
 | `COMPLETION_DELAY_MS` | `1000`                                 | Delay before a session completes         |
 | `SESSION_TTL_MINUTES` | `5`                                    | Minutes a session is kept in memory after it was created; lower it for a load test ([Sessions in memory](#sessions-in-memory)) |
 | `STOP_TIMEOUT_MS`     | `20000`                                | Time open requests get to finish when the mock is stopped |
+| `ACCOUNTS_FILE`       | `""`                                   | Path of a JSON file of accounts the mock starts with; empty for none ([Accounts from a file](#accounts-from-a-file)) |
 
 A variable that is not set, or is blank, is read from the Java system property of the same name
 (`java -DPORT=9090 -jar …`); the default applies when there is no such property either.
@@ -647,6 +699,9 @@ without a verdict ends like one that matched.
 - **Added accounts have not met a PKI.** The routes of [Adding accounts](#adding-accounts) are
   tested with the tests' own certificates. Whether ee-eid-test-pki issues a leaf for every
   identity number of 11 digits and for every name has not been tried.
+- **`ACCOUNTS_FILE` has not run in a container.** The build reads files in its own JVM and
+  starts the jar once with a file it refuses. No image was started with a mounted file, and
+  `scripts/e2e.sh` installs the chart without one.
 - **No release**: [What stands before a release](#what-stands-before-a-release). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
 - **No release has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) the two
@@ -670,7 +725,8 @@ without a verdict ends like one that matched.
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
 - **One pod.** Sessions, added accounts and the result a built-in account was given are in
   the memory of the process: a second instance behind the same address breaks status polls, and
-  a restart ends every open session, loses every added account and sets every built-in one back.
+  a restart ends every open session, loses every account added over the routes and leaves the
+  accounts as the mock starts with them ([Accounts from a file](#accounts-from-a-file)).
 
 ## Known differences
 
@@ -682,7 +738,9 @@ mock's own choice. These are all of them:
   on the mock it is answered ([Metrics](#metrics)), and what DEMO answers there is not known.
 - **`/admin/accounts`** is the mock's own as well ([Adding accounts](#adding-accounts)): every
   answer there, the wording of each refusal and a built-in account that can be given another
-  result are the mock's choice. DEMO's users are SK's to set, and nothing of the kind is in its API.
+  result are the mock's choice. So are the file of accounts a mock starts with
+  ([Accounts from a file](#accounts-from-a-file)), its form and each reason it is refused for.
+  DEMO's users are SK's to set, and nothing of the kind is in its API.
 - **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and no `Allow` header.
   That is DEMO's answer to `GET /certificate` (fixture `error-certificate-method-not-allowed`); for
   every other path and method it is assumed.
