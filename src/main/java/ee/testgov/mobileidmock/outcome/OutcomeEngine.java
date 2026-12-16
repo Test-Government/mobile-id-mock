@@ -3,8 +3,8 @@ package ee.testgov.mobileidmock.outcome;
 import java.util.Optional;
 
 /**
- * Resolves the outcome of a request from its phone number and national identity number: a built-in
- * account gives its fixed result, anything else is not a Mobile-ID user.
+ * Resolves the outcome of a request from its phone number and national identity number: an
+ * account, built-in or added, gives its result, anything else is not a Mobile-ID user.
  */
 public final class OutcomeEngine {
 

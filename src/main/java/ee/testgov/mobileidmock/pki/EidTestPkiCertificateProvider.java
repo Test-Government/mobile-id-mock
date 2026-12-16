@@ -119,11 +119,11 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         HttpResponse<String> response = send(request, "POST " + path, HttpResponse.BodyHandlers.ofString(),
                 PkiRequests.ISSUE, status -> status == 201);
         if (response.statusCode() == 404) {
-            throw new PkiException("ee-eid-test-pki at " + baseUrl + " has no issuing CA " + ca + said(response.body()));
+            throw new PkiException("ee-eid-test-pki at " + baseUrl + " has no issuing CA " + ca);
         }
         if (response.statusCode() != 201) {
             throw new PkiException("ee-eid-test-pki at " + baseUrl + " answered HTTP " + response.statusCode()
-                    + " to POST " + path + said(response.body()));
+                    + " to POST " + path + SEE_ITS_LOG);
         }
     }
 
@@ -140,7 +140,7 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         }
         if (response.statusCode() != 200) {
             throw new PkiException("ee-eid-test-pki at " + baseUrl + " answered HTTP " + response.statusCode()
-                    + " to " + described + said(new String(response.body(), StandardCharsets.UTF_8)));
+                    + " to " + described + SEE_ITS_LOG);
         }
         return response.body();
     }
@@ -169,11 +169,11 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         throw new PkiException("ee-eid-test-pki answered a PKCS#12 without a key");
     }
 
-    /** What the PKI said, shortened to one line, for the message of a failure. */
-    private static String said(String body) {
-        String line = body == null ? "" : body.strip().replaceAll("\\s+", " ");
-        return line.isEmpty() ? "" : ": " + (line.length() > 200 ? line.substring(0, 200) + "..." : line);
-    }
+    /**
+     * In place of what the PKI said: its answer to a request that carried an identity number and a name
+     * may repeat either, the message of a failure is logged, and the mock's log has neither.
+     */
+    private static final String SEE_ITS_LOG = " (the PKI's own log has the reason)";
 
     /**
      * @param operation what the request is to {@link PkiRequests}

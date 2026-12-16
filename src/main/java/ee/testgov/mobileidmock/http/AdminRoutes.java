@@ -1,0 +1,196 @@
+package ee.testgov.mobileidmock.http;
+
+import ee.testgov.mobileidmock.dto.AccountRequest;
+import ee.testgov.mobileidmock.outcome.EndResult;
+import ee.testgov.mobileidmock.outcome.TestAccounts;
+import ee.testgov.mobileidmock.outcome.TestAccounts.Account;
+import io.javalin.config.RoutesConfig;
+import io.javalin.http.Context;
+import io.javalin.openapi.HttpMethod;
+import io.javalin.openapi.OpenApi;
+import io.javalin.openapi.OpenApiContent;
+import io.javalin.openapi.OpenApiParam;
+import io.javalin.openapi.OpenApiRequestBody;
+import io.javalin.openapi.OpenApiResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+/**
+ * The mock's own routes for its accounts, outside the Mobile-ID API: list them, add one, replace one,
+ * remove an added one (docs/adr/0012). An account is named by its pair in the path, the identity number
+ * first. A built-in account can be replaced and is never removed: DELETE and reset set it back to what
+ * it was built as. Nobody is asked for a credential, as everywhere in the mock.
+ *
+ * <p>The log names an added account by its label, like a built-in one. The pair of a request that
+ * matched one of these routes is in no log line: the access log has the route.
+ */
+public final class AdminRoutes {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminRoutes.class);
+
+    private static final String ACCOUNTS = "/admin/accounts";
+    private static final String ACCOUNT = ACCOUNTS + "/{nationalIdentityNumber}/{phoneNumber}";
+
+    /** The mock's own wording, all of it. */
+    static final String NO_ACCOUNT = "Account does not exist";
+    static final String BUILT_IN_NAME = "The name of a built-in account cannot be changed";
+    static final String CONTROL_CHARACTERS = " must not contain control characters";
+    static final String END_RESULTS = "endResult allowed values are: "
+            + Arrays.stream(EndResult.values()).map(EndResult::name).collect(Collectors.joining(", "));
+
+    private AdminRoutes() {
+    }
+
+    public static void register(RoutesConfig routes, TestAccounts accounts) {
+        routes.get(ACCOUNTS, ctx -> list(ctx, accounts));
+        routes.get(ACCOUNT, ctx -> get(ctx, accounts));
+        // HEAD is GET without the body, as for every other path that has GET.
+        routes.head(ACCOUNTS, ctx -> list(ctx, accounts));
+        routes.head(ACCOUNT, ctx -> get(ctx, accounts));
+        routes.put(ACCOUNT, ctx -> put(ctx, accounts));
+        routes.delete(ACCOUNT, ctx -> delete(ctx, accounts));
+        routes.post(ACCOUNTS + "/reset", ctx -> reset(ctx, accounts));
+    }
+
+    @OpenApi(summary = "List every account: the built-in ones as they are now, then the added ones", tags = "Admin",
+            path = "/admin/accounts", methods = HttpMethod.GET,
+            responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = Accounts.class)))
+    private static void list(Context ctx, TestAccounts accounts) {
+        Answers.json(accounts.listed()).send(ctx);
+    }
+
+    @OpenApi(summary = "Get one account, built-in or added", tags = "Admin",
+            path = "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}", methods = HttpMethod.GET,
+            pathParams = {
+                    @OpenApiParam(name = "nationalIdentityNumber", required = true, description = "11 digits"),
+                    @OpenApiParam(name = "phoneNumber", required = true, description = "+ and 8 to 30 digits; the + as it is or as %2B")
+            },
+            responses = {
+                    @OpenApiResponse(status = "200", content = @OpenApiContent(from = Account.class)),
+                    @OpenApiResponse(status = "400", content = @OpenApiContent(from = ApiError.class)),
+                    @OpenApiResponse(status = "404", content = @OpenApiContent(from = ApiError.class))
+            })
+    private static void get(Context ctx, TestAccounts accounts) {
+        Pair pair = Pair.of(ctx);
+        answer(ctx, accounts.find(pair.phoneNumber(), pair.nationalIdentityNumber()));
+    }
+
+    @OpenApi(summary = "Add an account, or replace the account that has the pair", tags = "Admin",
+            description = "The names are optional and default to those the built-in accounts were built with. "
+                    + "A built-in account can be given another endResult: it keeps its label and its name and stays built in.",
+            path = "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}", methods = HttpMethod.PUT,
+            pathParams = {
+                    @OpenApiParam(name = "nationalIdentityNumber", required = true, description = "11 digits"),
+                    @OpenApiParam(name = "phoneNumber", required = true, description = "+ and 8 to 30 digits; the + as it is or as %2B")
+            },
+            requestBody = @OpenApiRequestBody(required = true, content = @OpenApiContent(from = AccountRequest.class)),
+            responses = {
+                    @OpenApiResponse(status = "200", content = @OpenApiContent(from = Account.class)),
+                    @OpenApiResponse(status = "400", content = @OpenApiContent(from = ApiError.class))
+            })
+    private static void put(Context ctx, TestAccounts accounts) {
+        Pair pair = Pair.of(ctx);
+        AccountRequest request = ctx.bodyAsClass(AccountRequest.class);
+        EndResult endResult = endResult(request.endResult());
+        String givenName = name("givenName", request.givenName(), TestAccounts.GIVEN_NAME);
+        String surname = name("surname", request.surname(), TestAccounts.SURNAME);
+        accounts.builtIn(pair.phoneNumber(), pair.nationalIdentityNumber()).ifPresent(builtIn -> {
+            if (!builtIn.givenName().equals(givenName) || !builtIn.surname().equals(surname)) {
+                throw new BadRequestException(BUILT_IN_NAME);
+            }
+        });
+        Account account = accounts.put(pair.phoneNumber(), pair.nationalIdentityNumber(), endResult, givenName, surname);
+        log.info("account {} is set and ends as {}", account.label(), account.endResult());
+        Answers.json(account).send(ctx);
+    }
+
+    @OpenApi(summary = "Remove an added account, or set a built-in one back to what it was built as", tags = "Admin",
+            description = "Answers the added account that was removed, or the built-in account as it is after this.",
+            path = "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}", methods = HttpMethod.DELETE,
+            pathParams = {
+                    @OpenApiParam(name = "nationalIdentityNumber", required = true, description = "11 digits"),
+                    @OpenApiParam(name = "phoneNumber", required = true, description = "+ and 8 to 30 digits; the + as it is or as %2B")
+            },
+            responses = {
+                    @OpenApiResponse(status = "200", content = @OpenApiContent(from = Account.class)),
+                    @OpenApiResponse(status = "400", content = @OpenApiContent(from = ApiError.class)),
+                    @OpenApiResponse(status = "404", content = @OpenApiContent(from = ApiError.class))
+            })
+    private static void delete(Context ctx, TestAccounts accounts) {
+        Pair pair = Pair.of(ctx);
+        Optional<TestAccounts.Removal> removed = accounts.remove(pair.phoneNumber(), pair.nationalIdentityNumber());
+        removed.filter(TestAccounts.Removal::changed).map(TestAccounts.Removal::account).ifPresent(account -> {
+            if (account.builtIn()) {
+                log.info("account {} is set back and ends as {}", account.label(), account.endResult());
+            } else {
+                log.info("account {} is removed", account.label());
+            }
+        });
+        answer(ctx, removed.map(TestAccounts.Removal::account));
+    }
+
+    @OpenApi(summary = "Remove every added account and set every built-in one back", tags = "Admin",
+            description = "Answers the list of the accounts that are left: the built-in ones as they were built.",
+            path = "/admin/accounts/reset", methods = HttpMethod.POST,
+            responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = Accounts.class)))
+    private static void reset(Context ctx, TestAccounts accounts) {
+        TestAccounts.Reset reset = accounts.reset();
+        log.info("{} added account(s) removed, {} built-in account(s) set back", reset.removed(), reset.setBack());
+        Answers.json(reset.left()).send(ctx);
+    }
+
+    private static void answer(Context ctx, Optional<Account> account) {
+        if (account.isEmpty()) {
+            Answers.json(ApiError.of(NO_ACCOUNT)).send(ctx.status(404));
+            return;
+        }
+        Answers.json(account.get()).send(ctx);
+    }
+
+    private static EndResult endResult(String name) {
+        if (name == null) {
+            throw new BadRequestException("endResult must not be null");
+        }
+        for (EndResult endResult : EndResult.values()) {
+            if (endResult.name().equals(name)) {
+                return endResult;
+            }
+        }
+        throw new BadRequestException(END_RESULTS);
+    }
+
+    /**
+     * A name as the account keeps it: without the white space around it, and the built-in accounts'
+     * when it is absent or blank. A control character is refused: no certificate subject holds one.
+     * What else the PKI takes for a name has not been tried, so nothing else is refused here.
+     */
+    private static String name(String member, String name, String builtIn) {
+        if (name == null || name.isBlank()) {
+            return builtIn;
+        }
+        String stripped = name.strip();
+        if (stripped.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException(member + CONTROL_CHARACTERS);
+        }
+        return stripped;
+    }
+
+    /** The pair of the path, in the form the API accepts: anything else is a 400 with the API's message. */
+    private record Pair(String phoneNumber, String nationalIdentityNumber) {
+
+        static Pair of(Context ctx) {
+            Pair pair = new Pair(ctx.pathParam("phoneNumber"), ctx.pathParam("nationalIdentityNumber"));
+            RequestValidation.pair(pair.phoneNumber(), pair.nationalIdentityNumber());
+            return pair;
+        }
+    }
+
+    /** The list as the OpenAPI document describes it. */
+    public record Accounts(List<Account> accounts) {
+    }
+}

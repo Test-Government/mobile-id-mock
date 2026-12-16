@@ -10,6 +10,206 @@
     "variables" : { }
   } ],
   "paths" : {
+    "/admin/accounts" : {
+      "get" : {
+        "tags" : [ "Admin" ],
+        "summary" : "List every account: the built-in ones as they are now, then the added ones",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accounts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/accounts/reset" : {
+      "post" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Remove every added account and set every built-in one back",
+        "description" : "Answers the list of the accounts that are left: the built-in ones as they were built.",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Accounts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}" : {
+      "get" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Get one account, built-in or added",
+        "parameters" : [ {
+          "name" : "nationalIdentityNumber",
+          "in" : "path",
+          "description" : "11 digits",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "phoneNumber",
+          "in" : "path",
+          "description" : "+ and 8 to 30 digits; the + as it is or as %2B",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Add an account, or replace the account that has the pair",
+        "description" : "The names are optional and default to those the built-in accounts were built with. A built-in account can be given another endResult: it keeps its label and its name and stays built in.",
+        "parameters" : [ {
+          "name" : "nationalIdentityNumber",
+          "in" : "path",
+          "description" : "11 digits",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "phoneNumber",
+          "in" : "path",
+          "description" : "+ and 8 to 30 digits; the + as it is or as %2B",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AccountRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Admin" ],
+        "summary" : "Remove an added account, or set a built-in one back to what it was built as",
+        "description" : "Answers the added account that was removed, or the built-in account as it is after this.",
+        "parameters" : [ {
+          "name" : "nationalIdentityNumber",
+          "in" : "path",
+          "description" : "11 digits",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "phoneNumber",
+          "in" : "path",
+          "description" : "+ and 8 to 30 digits; the + as it is or as %2B",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health" : {
       "get" : {
         "tags" : [ "Health" ],
@@ -370,6 +570,21 @@
           }
         }
       },
+      "AccountRequest" : {
+        "type" : "object",
+        "properties" : {
+          "endResult" : {
+            "$ref" : "#/components/schemas/EndResult"
+          },
+          "givenName" : {
+            "type" : "string"
+          },
+          "surname" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "endResult" ]
+      },
       "CertificateRequest" : {
         "type" : "object",
         "properties" : {
@@ -455,6 +670,17 @@
           }
         }
       },
+      "Accounts" : {
+        "type" : "object",
+        "properties" : {
+          "accounts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Account"
+            }
+          }
+        }
+      },
       "ApiError" : {
         "type" : "object",
         "properties" : {
@@ -468,6 +694,37 @@
             "type" : "string"
           }
         }
+      },
+      "EndResult" : {
+        "type" : "string",
+        "enum" : [ "OK", "TIMEOUT", "NOT_MID_CLIENT", "USER_CANCELLED", "SIGNATURE_HASH_MISMATCH", "PHONE_ABSENT", "DELIVERY_ERROR", "SIM_ERROR" ]
+      },
+      "Account" : {
+        "type" : "object",
+        "properties" : {
+          "label" : {
+            "type" : "string"
+          },
+          "phoneNumber" : {
+            "type" : "string"
+          },
+          "nationalIdentityNumber" : {
+            "type" : "string"
+          },
+          "endResult" : {
+            "$ref" : "#/components/schemas/EndResult"
+          },
+          "givenName" : {
+            "type" : "string"
+          },
+          "surname" : {
+            "type" : "string"
+          },
+          "builtIn" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "builtIn" ]
       },
       "SessionStatusView" : {
         "type" : "object",

@@ -1,6 +1,9 @@
 # 0001 The mock has its own test accounts, not DEMO's users
 
-Status: proposed 2026-11-27
+Status: proposed 2026-11-27; in part replaced by
+[0012](0012-accounts-added-at-run-time.md): an account's outcome is fixed only as it is built,
+a suite written for DEMO's numbers can add them instead of being given the mock's, and a request
+that matched no route can put a number in the log. The rest stands.
 
 ## Context
 

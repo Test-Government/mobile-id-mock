@@ -20,7 +20,7 @@ Evidence is cited by name:
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-own-test-accounts.md) | The mock has its own test accounts, not DEMO's users | proposed 2026-11-27 |
+| [0001](0001-own-test-accounts.md) | The mock has its own test accounts, not DEMO's users | proposed 2026-11-27; in part replaced by 0012 |
 | [0002](0002-fixtures-hold-answers-not-users.md) | A fixture holds the raw answer with placeholders, certificate profiles and signature facts | proposed 2026-11-27 |
 | [0003](0003-no-framework-default-on-the-wire.md) | Nothing on the wire is a framework's default | proposed 2026-11-27 |
 | [0004](0004-certificates-from-the-test-pki.md) | Certificates come from ee-eid-test-pki at run time; the mock holds no key material | proposed 2026-11-27 |
@@ -31,3 +31,4 @@ Evidence is cited by name:
 | [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27; in part replaced by 0011 |
 | [0010](0010-a-fresh-match-with-demo-gates-publishing.md) | Nothing is published without a fresh match with DEMO, and one differing run is drift | proposed 2026-11-27 |
 | [0011](0011-a-merge-to-main-is-a-release.md) | A push to main that passes is a release: a version in the registry, and nothing in git | proposed 2026-12-03 |
+| [0012](0012-accounts-added-at-run-time.md) | Accounts can be added and replaced at run time over an admin API; a reset sets the built-in ones back | proposed 2026-12-14 |

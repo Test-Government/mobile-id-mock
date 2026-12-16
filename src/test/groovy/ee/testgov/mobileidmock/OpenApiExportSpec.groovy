@@ -31,7 +31,9 @@ class OpenApiExportSpec extends MockSpec {
         spec.get("info").get("title").asText() == "mobile-id-mock"
         spec.get("paths").fieldNames().toSet() == ["/health", "/metrics", "/mid-api/version", "/mid-api/certificate", "/mid-api/signature",
                                                    "/mid-api/signature/session/{sessionId}", "/mid-api/authentication",
-                                                   "/mid-api/authentication/session/{sessionId}"] as Set
+                                                   "/mid-api/authentication/session/{sessionId}",
+                                                   "/admin/accounts", "/admin/accounts/reset",
+                                                   "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}"] as Set
         Files.exists(out)
     }
 }

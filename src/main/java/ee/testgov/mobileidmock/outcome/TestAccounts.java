@@ -1,15 +1,22 @@
 package ee.testgov.mobileidmock.outcome;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Registry of the mock's own test accounts and the outcome each drives. An account is the pair of phone
- * number and national identity number; none of them is a test number of SK's DEMO service.
+ * Registry of the mock's accounts and the outcome each drives. An account is the pair of phone number
+ * and national identity number. The built-in ones are the mock's own; none of them is a test number of
+ * SK's DEMO service. More can be added while the mock runs ({@link #put}); they are in the memory of
+ * the process, without a bound on their number. A built-in account can be given another result
+ * ({@link #put}) and is set back to what it was built as by {@link #remove} and {@link #reset}; it
+ * keeps its name and is never removed.
  *
- * <p>The table is a rule: account {@code NN} (01 to 11) exists once per country.
+ * <p>The table of the built-in accounts is a rule: account {@code NN} (01 to 11) exists once per country.
  * <ul>
  *   <li>Estonia: phone {@code +372009000NN}, identity number {@code 30001010NN} plus its check digit.</li>
  *   <li>Lithuania: phone {@code +370009000NN}, identity number {@code 30001015NN} plus its check digit.</li>
@@ -24,9 +31,30 @@ public final class TestAccounts {
     public static final String GIVEN_NAME = "TESTER ÕIE";
     public static final String SURNAME = "MOCK-ŽŠ TESTING";
 
-    /** @param label the account's number and country, as in {@code 07 EE}: what a log says in place of the pair */
+    /**
+     * @param label   the account's number and country, as in {@code 07 EE}, or {@code A7 EE} for an added
+     *                one: what a log says in place of the pair
+     * @param builtIn whether the account is one of the mock's own
+     */
     public record Account(String label, String phoneNumber, String nationalIdentityNumber, EndResult endResult,
-                          String givenName, String surname) {
+                          String givenName, String surname, boolean builtIn) {
+    }
+
+    /**
+     * What a {@link #remove} answered with.
+     *
+     * @param account the added account that was removed, or the built-in account as it is after this
+     * @param changed whether anything changed: false for a built-in account that was as built already
+     */
+    public record Removal(Account account, boolean changed) {
+    }
+
+    /**
+     * What a {@link #reset} did.
+     *
+     * @param left the accounts that were left when it was done
+     */
+    public record Reset(int removed, int setBack, List<Account> left) {
     }
 
     private static final String ESTONIA = "+372";
@@ -44,7 +72,14 @@ public final class TestAccounts {
             EndResult.TIMEOUT
     };
 
+    /** The built-in accounts as they were built: written by the constructor and never again. */
     private final Map<String, Account> accounts = new LinkedHashMap<>();
+    /** The built-in accounts that were given another result. Under the lock of {@link #added} only. */
+    private final Map<String, Account> changed = new HashMap<>();
+    /** The added accounts in the order of adding. Read and written under its own lock only. */
+    private final Map<String, Account> added = new LinkedHashMap<>();
+    /** The number in the label of the account added last: it counts up for the life of the process. */
+    private int lastAdded;
 
     public TestAccounts() {
         for (int number = 1; number <= RESULTS.length; number++) {
@@ -53,13 +88,91 @@ public final class TestAccounts {
         }
     }
 
-    /** All built-in accounts: 01 of Estonia, 01 of Lithuania, 02 of Estonia, and so on. */
+    /** All built-in accounts as they were built: 01 of Estonia, 01 of Lithuania, 02 of Estonia, and so on. */
     public Collection<Account> all() {
         return accounts.values();
     }
 
-    public Optional<Account> find(String phoneNumber, String nationalIdentityNumber) {
+    /** The built-in account that has the pair, as it was built. */
+    public Optional<Account> builtIn(String phoneNumber, String nationalIdentityNumber) {
         return Optional.ofNullable(accounts.get(key(phoneNumber, nationalIdentityNumber)));
+    }
+
+    /** The built-in accounts as they are now and then the added ones, in the order of adding. */
+    public List<Account> listed() {
+        synchronized (added) {
+            return listedLocked();
+        }
+    }
+
+    private List<Account> listedLocked() {
+        List<Account> listed = new ArrayList<>();
+        accounts.forEach((key, builtIn) -> listed.add(changed.getOrDefault(key, builtIn)));
+        listed.addAll(added.values());
+        return listed;
+    }
+
+    public Optional<Account> find(String phoneNumber, String nationalIdentityNumber) {
+        String key = key(phoneNumber, nationalIdentityNumber);
+        Account builtIn = accounts.get(key);
+        synchronized (added) {
+            return Optional.ofNullable(builtIn != null ? changed.getOrDefault(key, builtIn) : added.get(key));
+        }
+    }
+
+    /**
+     * Adds an account, or replaces the account that has the pair: that one keeps its label. A built-in
+     * one stays built in and keeps the name it was built with, whatever name is given here: its
+     * certificate is the PKI's for as long as the PKI has it, and no reset of the mock would take a
+     * name back out of it.
+     */
+    public Account put(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname) {
+        String key = key(phoneNumber, nationalIdentityNumber);
+        Account builtIn = accounts.get(key);
+        synchronized (added) {
+            if (builtIn != null) {
+                if (builtIn.endResult() == endResult) {
+                    changed.remove(key);
+                    return builtIn;
+                }
+                Account account = new Account(builtIn.label(), phoneNumber, nationalIdentityNumber, endResult,
+                        builtIn.givenName(), builtIn.surname(), true);
+                changed.put(key, account);
+                return account;
+            }
+            Account before = added.get(key);
+            String label = before != null ? before.label() : "A" + ++lastAdded + " " + OutcomeEngine.country(phoneNumber);
+            Account account = new Account(label, phoneNumber, nationalIdentityNumber, endResult, givenName, surname, false);
+            added.put(key, account);
+            return account;
+        }
+    }
+
+    /**
+     * Removes an added account, or sets a built-in one back to what it was built as.
+     *
+     * @return none if no account has the pair
+     */
+    public Optional<Removal> remove(String phoneNumber, String nationalIdentityNumber) {
+        String key = key(phoneNumber, nationalIdentityNumber);
+        Account builtIn = accounts.get(key);
+        synchronized (added) {
+            if (builtIn != null) {
+                return Optional.of(new Removal(builtIn, changed.remove(key) != null));
+            }
+            return Optional.ofNullable(added.remove(key)).map(account -> new Removal(account, true));
+        }
+    }
+
+    /** Removes every added account and sets every built-in one back to what it was built as. */
+    public Reset reset() {
+        synchronized (added) {
+            int removed = added.size();
+            int setBack = changed.size();
+            added.clear();
+            changed.clear();
+            return new Reset(removed, setBack, listedLocked());
+        }
     }
 
     /**
@@ -89,7 +202,7 @@ public final class TestAccounts {
         String firstTenDigits = identityPrefix + suffix;
         String nationalIdentityNumber = firstTenDigits + checkDigit(firstTenDigits);
         accounts.put(key(phoneNumber, nationalIdentityNumber),
-                new Account(suffix + " " + country, phoneNumber, nationalIdentityNumber, RESULTS[number - 1], GIVEN_NAME, SURNAME));
+                new Account(suffix + " " + country, phoneNumber, nationalIdentityNumber, RESULTS[number - 1], GIVEN_NAME, SURNAME, true));
     }
 
     private static String key(String phoneNumber, String nationalIdentityNumber) {
