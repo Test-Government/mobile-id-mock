@@ -203,9 +203,7 @@ class EidTestPkiCertificateProviderSpec extends Specification {
 
         then:
         def e = thrown(PkiException)
-        e.message.startsWith("ee-eid-test-pki at http://localhost:${pki.port()} has no issuing CA no-such-ca")
-        e.message.contains("no such issuing CA")
-        !e.message.contains(CODE)
+        e.message == "ee-eid-test-pki at http://localhost:${pki.port()} has no issuing CA no-such-ca"
     }
 
     def "a PKI that is not there is a failure that says so, at once"() {
@@ -238,12 +236,13 @@ class EidTestPkiCertificateProviderSpec extends Specification {
         (System.nanoTime() - started).intdiv(1_000_000) < 3000
     }
 
-    def "an answer of the PKI that is neither a leaf nor 404 is a failure with what it said: #status"() {
-        given:
+    def "an answer of the PKI that is neither a leaf nor 404 is a failure with its status and nothing of what it said: #status"() {
+        given: "a PKI whose refusals repeat the identity number and the name they were asked about"
+        String echo = "refused for ${CODE} ${NAME.givenName()} ${NAME.surname()}\nline two"
         pki = Javalin.create {
             it.startup.showJavalinBanner = false
-            it.routes.post("/cas/{ca}/leaves") { ctx -> ctx.status(500).result('{"error":"issue failed for auth (see container log)",\n"status":500}') }
-            it.routes.get("/cas/{ca}/leaves/{code}/{type}.p12") { ctx -> ctx.status(status).result(body) }
+            it.routes.post("/cas/{ca}/leaves") { ctx -> ctx.status(500).result(echo) }
+            it.routes.get("/cas/{ca}/leaves/{code}/{type}.p12") { ctx -> ctx.status(status).result(status == 200 ? "not a PKCS#12" : echo) }
         }.start(0)
 
         when:
@@ -252,13 +251,12 @@ class EidTestPkiCertificateProviderSpec extends Specification {
         then:
         def e = thrown(PkiException)
         e.message.contains(message)
-        !e.message.contains(CODE)
-        !e.message.contains("\n")
+        [CODE, NAME.givenName(), NAME.surname(), "refused", "\n"].every { !e.message.contains(it) }
 
         where:
-        status | body             || message
-        404    | "no such leaf"   || 'answered HTTP 500 to POST /cas/community-eidq2021e/leaves: {"error":"issue failed for auth (see container log)", "status":500}'
-        400    | "bad\nextension" || "answered HTTP 400 to GET /cas/community-eidq2021e/leaves/{code}/sign.p12: bad extension"
-        200    | "not a PKCS#12"  || "a PKCS#12 that cannot be loaded"
+        status || message
+        404    || "answered HTTP 500 to POST /cas/community-eidq2021e/leaves (the PKI's own log has the reason)"
+        400    || "answered HTTP 400 to GET /cas/community-eidq2021e/leaves/{code}/sign.p12 (the PKI's own log has the reason)"
+        200    || "a PKCS#12 that cannot be loaded"
     }
 }

@@ -1,6 +1,7 @@
 package ee.testgov.mobileidmock;
 
 import ee.testgov.mobileidmock.config.MockConfig;
+import ee.testgov.mobileidmock.http.AdminRoutes;
 import ee.testgov.mobileidmock.http.Answers;
 import ee.testgov.mobileidmock.http.ApiError;
 import ee.testgov.mobileidmock.http.AuthenticationRoutes;
@@ -85,8 +86,9 @@ public final class Application {
 
     private static Javalin create(MockConfig config, CertificateProvider certificateProvider, MockMetrics metrics) {
         InMemorySessionStore store = new InMemorySessionStore(config.sessionTtl());
+        TestAccounts accounts = new TestAccounts();
         SessionService sessions = new SessionService(store, config,
-                new OutcomeEngine(new TestAccounts()), certificateProvider, new Signer());
+                new OutcomeEngine(accounts), certificateProvider, new Signer());
         metrics.sessionsLive(store, InMemorySessionStore::live);
         metrics.sessionsEvicted(store, InMemorySessionStore::evicted);
         metrics.statusPollsOpen(sessions, SessionService::openPolls);
@@ -185,6 +187,7 @@ public final class Application {
             SignatureRoutes.register(cfg.routes, sessions);
             AuthenticationRoutes.register(cfg.routes, sessions);
             SessionStatusRoutes.register(cfg.routes, sessions);
+            AdminRoutes.register(cfg.routes, accounts);
         });
     }
 

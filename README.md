@@ -3,7 +3,7 @@
 Local/CI mock of SK's [Mobile-ID (MID) REST API](https://github.com/SK-EID/MID), standing in for the
 DEMO service (`https://tsp.demo.sk.ee/mid-api`). Covers the certificate request, signing and
 authentication with their status polls, and the version. Its answers are DEMO's answers; its users are
-its own. Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
+its own, and a test run can add more ([Adding accounts](#adding-accounts)). Modelled on [smart-id-mock](https://github.com/Test-Government/smart-id-mock) (same stack, same
 package layout).
 
 For test environments only, never for production. A community project: not a product of SK ID
@@ -274,6 +274,9 @@ Under `/mid-api`, as on DEMO:
 | any error | `{error, time, traceId}` with 400, 401, 404, 405, 413 or 500 |
 | `HEAD` of a path that has `GET` | the answer to `GET` without the body |
 
+Outside `/mid-api` the mock has routes of its own: `/health`, [`/metrics`](#metrics) and
+[`/admin/accounts`](#adding-accounts).
+
 The generated OpenAPI document is served at `/openapi.json` with Swagger UI at `/docs`; the committed
 copy [`docs/openapi.json`](docs/openapi.json) is rewritten on every build. It describes the mock; it is
 not SK's.
@@ -329,8 +332,8 @@ The signature is made over the submitted hash itself, never hashed again: ECDSA 
 ### Accounts and outcomes
 
 The mock has its own users (`outcome/TestAccounts`); none of them is a test number of DEMO. An account
-is the pair of phone number and national identity number, and its outcome is fixed. Account `NN` exists
-once per country:
+is the pair of phone number and national identity number, and its outcome is the one of this table
+until somebody replaces it ([Adding accounts](#adding-accounts)). Account `NN` exists once per country:
 
 | `NN` | Estonia: phone / identity number | Lithuania: phone / identity number | Session result |
 | --- | --- | --- | --- |
@@ -353,13 +356,66 @@ The rule behind the table: phone `+372009000NN` or `+370009000NN`; identity numb
   of Estonia and Lithuania say, no subscriber has such a number, so none of them is somebody's phone.
 - The identity numbers are personal codes in a valid form with a correct check digit (both countries
   compute it the same way): a man born on 1 January 1900.
-- Every certificate is issued to `TESTER ÕIE` (given name) `MOCK-ŽŠ TESTING` (surname). The country of a
+- Every certificate of these accounts is issued to `TESTER ÕIE` (given name) `MOCK-ŽŠ TESTING` (surname). The country of a
   certificate follows the phone number: `LT` for `+370`, `EE` otherwise.
 
 The certificate request answers `OK` with the signing certificate for every account but 05, and
 `NOT_FOUND` for 05 and for any pair that is not in the table. A session of a pair that is not in the
 table ends as `NOT_MID_CLIENT`. The request is validated first, as DEMO validates it: an identity
 number is 11 digits, a phone number `+` and 8 to 30 digits; the check digit is not checked.
+
+### Adding accounts
+
+More accounts can be added while the mock runs (`http/AdminRoutes`,
+[ADR 0012](docs/adr/0012-accounts-added-at-run-time.md)). An account is named in the path by its
+pair, the identity number first:
+
+| Method and path | Answer |
+| --- | --- |
+| `GET /admin/accounts` | `{accounts}`: every account, the 22 built-in ones as they are now and then the added ones in the order of adding |
+| `GET /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | that account, built-in or added: `{label, nationalIdentityNumber, phoneNumber, endResult, givenName, surname, builtIn}` |
+| `PUT /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | adds the account, or replaces the account that has the pair, built-in or added, and answers it. Body: `{endResult, givenName, surname}` |
+| `DELETE /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | removes the added account and answers it; sets a built-in account back to what it was built as and answers that |
+| `POST /admin/accounts/reset` | removes every added account, sets every built-in one back and answers the list that is left |
+
+```sh
+curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content-Type: application/json' -d '{"endResult":"USER_CANCELLED"}'
+# {"label":"A1 EE","nationalIdentityNumber":"30001010124","phoneNumber":"+37200900012","endResult":"USER_CANCELLED","givenName":"TESTER ÕIE","surname":"MOCK-ŽŠ TESTING","builtIn":false}
+```
+
+- **`endResult`** is one of the session results of the table above and has to be there.
+  `givenName` and `surname` are the name the account's certificates are issued under; one that
+  is absent or blank is the name the built-in accounts were built with.
+- **An added account does what a built-in one with its result does**: the certificate request
+  answers `OK` unless the result is `NOT_MID_CLIENT`, a session ends with the result, and the
+  country of the certificate follows the phone number. A session that exists is not changed by
+  adding, replacing or removing an account.
+- **A built-in account can be given another result and cannot be removed.** After a `PUT` it
+  keeps its label, its place in the list and its name, and `builtIn` stays `true`. `DELETE` and
+  `reset` set it back to what it was built as. The table above is true of a mock that was just
+  started or reset; `GET /admin/accounts` says what a running one does.
+- **The name of a built-in account cannot be changed**: a `PUT` that gives one another name is
+  400 with `The name of a built-in account cannot be changed`. A certificate issued under
+  another name would stay in the PKI, and no reset of the mock would take it back.
+- **A name is kept without the white space around it.** One with a control character is 400
+  with `givenName must not contain control characters` (or `surname`). Nothing else about a
+  name is checked: what the PKI takes for one has not been tried.
+- **The pair has the form the API accepts**, with the API's message and 400 for any other: 11
+  digits, `+` and 8 to 30 digits. The `+` may be written as it is or as `%2B`. An account that
+  does not exist is 404 with `Account does not exist`.
+- **Nobody is asked for a credential**, and the routes are always there. Whoever can reach the
+  mock can list, add, replace and remove accounts, the built-in ones and the ones another test
+  run added included, and nothing bounds their number.
+- **Added accounts and the result a built-in one was given are in the memory of the process**
+  and are gone when it ends. `PUT` answers
+  the same however often it is sent, so a test run adds its accounts at its start.
+- **The name is used when the PKI issues the certificate, and not after.** The mock asks the
+  PKI for the leaf of an identity number first and has one issued only when there is none, and
+  it keeps a leaf for as long as it runs. An identity number the PKI already has a leaf for
+  keeps that leaf and its name, and replacing an account with another name does not change a
+  certificate the mock has served.
+- **Whose number an added pair is, is up to whoever adds it.** The mock's own accounts are
+  nobody's; use pairs made by their rule (a number above 11) unless a test needs others.
 
 ### What is on the wire
 
@@ -382,8 +438,11 @@ A request body is a JSON object whose known members are strings. Nothing is conv
 boolean where a string belongs is a 400, like an array, `null`, no body or text that is not JSON.
 Unknown members are ignored, and a member that is `null` is read as absent.
 
-The log names an account by its number (`account 07 EE`) or says `a pair that is not an account`; it
-never has a phone or identity number.
+The log names an account by its label (`account 07 EE`, `account A1 EE` for an added one) or says
+`a pair that is not an account`; it has no phone or identity number of a request that matched a
+route. A request that matched none is logged with its path, so a mistyped path under
+`/admin/accounts`, and a method an account's path does not have (`POST` to it, answered 405),
+puts its pair in the log.
 
 ## Configuration
 
@@ -585,7 +644,9 @@ without a verdict ends like one that matched.
   documentation says the service does.
 - **The upper bound of `timeoutMs`** is the documentation's figure; no DEMO session runs long enough
   to measure it. The lower bound and the default are as measured.
-- **No way to add users** beyond the 22 accounts.
+- **Added accounts have not met a PKI.** The routes of [Adding accounts](#adding-accounts) are
+  tested with the tests' own certificates. Whether ee-eid-test-pki issues a leaf for every
+  identity number of 11 digits and for every name has not been tried.
 - **No release**: [What stands before a release](#what-stands-before-a-release). `devbox run ci`
   lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
 - **No release has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) the two
@@ -607,8 +668,9 @@ without a verdict ends like one that matched.
   test PKI of `scripts/e2e.sh`. What the chart itself lacks is in its
   [README](helm/mobile-id-mock/README.md#known-limits) and in
   [`CRITERIA.md`](helm/mobile-id-mock/CRITERIA.md).
-- **One pod.** Sessions are in the memory of the process: a second instance behind the same
-  address breaks status polls, and a restart ends every open session.
+- **One pod.** Sessions, added accounts and the result a built-in account was given are in
+  the memory of the process: a second instance behind the same address breaks status polls, and
+  a restart ends every open session, loses every added account and sets every built-in one back.
 
 ## Known differences
 
@@ -618,6 +680,9 @@ mock's own choice. These are all of them:
 - **A path that is no route**: 404 with `{"error":"Not found",…}`. So is a path in other letter case.
 - **`/metrics`**, like `/health`, `/openapi.json` and `/docs`, is the mock's own, outside `/mid-api`:
   on the mock it is answered ([Metrics](#metrics)), and what DEMO answers there is not known.
+- **`/admin/accounts`** is the mock's own as well ([Adding accounts](#adding-accounts)): every
+  answer there, the wording of each refusal and a built-in account that can be given another
+  result are the mock's choice. DEMO's users are SK's to set, and nothing of the kind is in its API.
 - **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and no `Allow` header.
   That is DEMO's answer to `GET /certificate` (fixture `error-certificate-method-not-allowed`); for
   every other path and method it is assumed.

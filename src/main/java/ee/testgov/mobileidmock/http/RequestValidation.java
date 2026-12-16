@@ -76,6 +76,14 @@ public final class RequestValidation {
         required("nationalIdentityNumber", nationalIdentityNumber);
         required("phoneNumber", phoneNumber);
         required("relyingPartyUUID", relyingPartyUuid);
+        pair(phoneNumber, nationalIdentityNumber);
+    }
+
+    /**
+     * The form of the pair an account is, as {@link #certificate} and {@link #session} check it and with
+     * the same messages: a pair they refuse cannot be an account.
+     */
+    public static void pair(String phoneNumber, String nationalIdentityNumber) {
         if (!PHONE_NUMBER.matcher(phoneNumber).matches()) {
             throw new BadRequestException("phoneNumber must contain of + and numbers(8-30)");
         }

@@ -2,12 +2,15 @@ package ee.testgov.mobileidmock.http;
 
 import ee.testgov.mobileidmock.dto.CertificateResponse;
 import ee.testgov.mobileidmock.dto.SessionResponse;
+import ee.testgov.mobileidmock.outcome.TestAccounts;
 import ee.testgov.mobileidmock.session.SessionStatusView;
+
+import java.util.List;
 
 /**
  * The wire form of every JSON answer of the API, one method each: which members there are, in which
  * order, and when a member is absent. No member is ever {@code null}. The order is the one of the DEMO
- * service's answers in the fixtures.
+ * service's answers in the fixtures; the answers under {@code /admin} are the mock's own.
  */
 public final class Answers {
 
@@ -26,6 +29,27 @@ public final class Answers {
             json.string("cert", response.cert());
         }
         return json.string("time", response.time()).string("traceId", response.traceId());
+    }
+
+    /**
+     * An account under {@code /admin/accounts}: {@code label}, {@code nationalIdentityNumber},
+     * {@code phoneNumber}, {@code endResult}, {@code givenName}, {@code surname}, {@code builtIn}, all
+     * seven always.
+     */
+    public static JsonBody json(TestAccounts.Account account) {
+        return JsonBody.object()
+                .string("label", account.label())
+                .string("nationalIdentityNumber", account.nationalIdentityNumber())
+                .string("phoneNumber", account.phoneNumber())
+                .string("endResult", account.endResult().name())
+                .string("givenName", account.givenName())
+                .string("surname", account.surname())
+                .bool("builtIn", account.builtIn());
+    }
+
+    /** The list of accounts: {@code accounts}, an array of them in the order given. */
+    public static JsonBody json(List<TestAccounts.Account> accounts) {
+        return JsonBody.object().array("accounts", accounts.stream().map(Answers::json).toList());
     }
 
     /** A session init: {@code sessionID} and nothing else. */

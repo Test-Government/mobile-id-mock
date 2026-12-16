@@ -74,6 +74,9 @@ The mock keeps its sessions in the memory of the process. This decides three thi
   without a lost request needs sessions kept outside the pod, which the mock does not have.
   Roll the mock between test runs, not during one.
 
+Accounts added or replaced over `/admin/accounts` are in the memory of the process as well and
+are gone with the pod: a test run sets its accounts again after a rollout.
+
 The mock also keeps each certificate for as long as it runs, and the PKI forgets the
 certificates it issued when it restarts. **Restart the mock after the PKI**
 (`kubectl rollout restart deployment/<name>`), or it serves certificates the PKI's OCSP

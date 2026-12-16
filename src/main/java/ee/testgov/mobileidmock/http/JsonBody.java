@@ -3,12 +3,13 @@ package ee.testgov.mobileidmock.http;
 import io.javalin.http.Context;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * The JSON of an answer, written member by member. Every answer of the mock is built with this class
  * ({@link Answers}), so what is on the wire is decided where the answer is made and by nothing else: a member exists because
- * {@link #string} or {@link #object} was called for it, in the order of the calls, and there is no way
- * to write {@code null}. The text has no whitespace; a string escapes the quotation mark, the reverse
+ * {@link #string}, {@link #bool}, {@link #object} or {@link #array} was called for it, in the order of
+ * the calls, and there is no way to write {@code null}. The text has no whitespace; a string escapes the quotation mark, the reverse
  * solidus and the control characters below U+0020, and nothing else. The bytes are UTF-8.
  */
 public final class JsonBody {
@@ -34,8 +35,24 @@ public final class JsonBody {
         return member(name, quoted(value));
     }
 
+    public JsonBody bool(String name, boolean value) {
+        return member(name, String.valueOf(value));
+    }
+
     public JsonBody object(String name, JsonBody value) {
         return member(name, value.text());
+    }
+
+    /** An array of objects, in the order of the list; {@code []} for an empty one. */
+    public JsonBody array(String name, List<JsonBody> values) {
+        StringBuilder array = new StringBuilder("[");
+        for (JsonBody value : values) {
+            if (array.length() > 1) {
+                array.append(',');
+            }
+            array.append(value.text());
+        }
+        return member(name, array.append(']').toString());
     }
 
     public String text() {
