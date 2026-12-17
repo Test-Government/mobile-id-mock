@@ -65,6 +65,6 @@ abstract class MockSpec extends Specification {
     }
 
     private static CertificateProvider noCerts() {
-        { country, code, type, name -> throw new UnsupportedOperationException("no cert provider configured") } as CertificateProvider
+        { ca, country, code, type, name -> throw new UnsupportedOperationException("no cert provider configured") } as CertificateProvider
     }
 }

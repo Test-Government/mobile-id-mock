@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -27,7 +28,8 @@ import java.util.stream.Collectors;
  * first. A built-in account can be replaced and is never removed: DELETE sets it back to what it was
  * built as. A reset goes back to the accounts the mock started with: the built-in ones as they were
  * built, and those of the accounts file if there is one (docs/adr/0013). Nobody is asked for a
- * credential, as everywhere in the mock.
+ * credential, as everywhere in the mock. An added account can name the CA of the PKI that issues its
+ * certificates (docs/adr/0014).
  *
  * <p>The log names an added account by its label, like a built-in one. The pair of a request that
  * matched one of these routes is in no log line: the access log has the route.
@@ -43,6 +45,10 @@ public final class AdminRoutes {
     static final String NO_ACCOUNT = "Account does not exist";
     static final String BUILT_IN_NAME = "The name of a built-in account cannot be changed";
     static final String CONTROL_CHARACTERS = " must not contain control characters";
+    static final String BUILT_IN_CA = "The CA of a built-in account cannot be changed";
+    static final String CA_FORM = "ca must be the name of a CA: letters, digits, '.', '_' and '-'";
+    /** What the chart holds {@code pki.ca} to: the name goes into the path of a request to the PKI. */
+    private static final Pattern CA_NAME = Pattern.compile("[A-Za-z0-9._-]+");
     static final String END_RESULTS = "endResult allowed values are: "
             + Arrays.stream(EndResult.values()).map(EndResult::name).collect(Collectors.joining(", "));
 
@@ -85,7 +91,9 @@ public final class AdminRoutes {
 
     @OpenApi(summary = "Add an account, or replace the account that has the pair", tags = "Admin",
             description = "The names are optional and default to those the built-in accounts were built with. "
-                    + "A built-in account can be given another endResult: it keeps its label and its name and stays built in.",
+                    + "ca is optional: the PKI's name of the CA that issues the account's certificates, in place of the one "
+                    + "the mock is configured with (PKI_CA). An account without one is answered without the member. "
+                    + "A built-in account can be given another endResult: it keeps its label, its name and its CA and stays built in.",
             path = "/admin/accounts/{nationalIdentityNumber}/{phoneNumber}", methods = HttpMethod.PUT,
             pathParams = {
                     @OpenApiParam(name = "nationalIdentityNumber", required = true, description = "11 digits"),
@@ -100,9 +108,9 @@ public final class AdminRoutes {
         Pair pair = Pair.of(ctx);
         AccountRequest request = ctx.bodyAsClass(AccountRequest.class);
         TestAccounts.Start checked = checked(accounts, pair.phoneNumber(), pair.nationalIdentityNumber(),
-                request.endResult(), request.givenName(), request.surname());
+                request.endResult(), request.givenName(), request.surname(), request.ca());
         Account account = accounts.put(checked.phoneNumber(), checked.nationalIdentityNumber(), checked.endResult(),
-                checked.givenName(), checked.surname());
+                checked.givenName(), checked.surname(), checked.ca());
         log.info("account {} is set and ends as {}", account.label(), account.endResult());
         Answers.json(account).send(ctx);
     }
@@ -110,23 +118,45 @@ public final class AdminRoutes {
     /**
      * What an account is held to before it is set, by a {@code PUT} and by an entry of the accounts
      * file alike: the form of the pair, an end result the mock has, names as {@link #name} keeps
-     * them, and for the pair of a built-in account the name it was built with.
+     * them, a CA name of the form the PKI's have, and for the pair of a built-in account the name it
+     * was built with and no CA.
      *
      * @return the account as it is to be set
      * @throws BadRequestException with the reason, which holds nothing of the pair or the names
      */
     public static TestAccounts.Start checked(TestAccounts accounts, String phoneNumber, String nationalIdentityNumber,
-                                             String endResultName, String givenNameGiven, String surnameGiven) {
+                                             String endResultName, String givenNameGiven, String surnameGiven, String caGiven) {
         RequestValidation.pair(phoneNumber, nationalIdentityNumber);
         EndResult endResult = endResult(endResultName);
         String givenName = name("givenName", givenNameGiven, TestAccounts.GIVEN_NAME);
         String surname = name("surname", surnameGiven, TestAccounts.SURNAME);
+        String ca = ca(caGiven);
         accounts.builtIn(phoneNumber, nationalIdentityNumber).ifPresent(builtIn -> {
             if (!builtIn.givenName().equals(givenName) || !builtIn.surname().equals(surname)) {
                 throw new BadRequestException(BUILT_IN_NAME);
             }
+            if (ca != null) {
+                throw new BadRequestException(BUILT_IN_CA);
+            }
         });
-        return new TestAccounts.Start(phoneNumber, nationalIdentityNumber, endResult, givenName, surname);
+        return new TestAccounts.Start(phoneNumber, nationalIdentityNumber, endResult, givenName, surname, ca);
+    }
+
+    /**
+     * The name of a CA as the account keeps it: without the white space around it, and none when it
+     * is absent or blank. Whether the PKI has a CA of that name is not asked: an account that is
+     * given one the PKI lacks is answered 500 where it needs a certificate.
+     */
+    private static String ca(String ca) {
+        if (ca == null || ca.isBlank()) {
+            return null;
+        }
+        String stripped = ca.strip();
+        // "." and ".." have the form and are no name: in a path they are the directory and its parent.
+        if (!CA_NAME.matcher(stripped).matches() || stripped.equals(".") || stripped.equals("..")) {
+            throw new BadRequestException(CA_FORM);
+        }
+        return stripped;
     }
 
     @OpenApi(summary = "Remove an added account, or set a built-in one back to what it was built as", tags = "Admin",

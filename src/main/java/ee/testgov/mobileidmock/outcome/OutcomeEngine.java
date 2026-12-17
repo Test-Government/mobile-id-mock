@@ -17,7 +17,7 @@ public final class OutcomeEngine {
     public Optional<Resolution> resolve(String phoneNumber, String nationalIdentityNumber) {
         return accounts.find(phoneNumber, nationalIdentityNumber)
                 .map(account -> new Resolution(account.label(), account.phoneNumber(), account.nationalIdentityNumber(),
-                        country(account.phoneNumber()), account.endResult(), account.givenName(), account.surname()));
+                        country(account.phoneNumber()), account.endResult(), account.givenName(), account.surname(), account.ca()));
     }
 
     /** The country a certificate is issued for, from the calling code: Lithuanian numbers start with +370. */
@@ -27,6 +27,6 @@ public final class OutcomeEngine {
 
     /** The resolved user, its end result, and the subject name to issue its certificates under. */
     public record Resolution(String account, String phoneNumber, String nationalIdentityNumber, String country,
-                             EndResult endResult, String givenName, String surname) {
+                             EndResult endResult, String givenName, String surname, String ca) {
     }
 }

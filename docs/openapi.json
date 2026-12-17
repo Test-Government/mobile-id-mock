@@ -104,7 +104,7 @@
       "put" : {
         "tags" : [ "Admin" ],
         "summary" : "Add an account, or replace the account that has the pair",
-        "description" : "The names are optional and default to those the built-in accounts were built with. A built-in account can be given another endResult: it keeps its label and its name and stays built in.",
+        "description" : "The names are optional and default to those the built-in accounts were built with. ca is optional: the PKI's name of the CA that issues the account's certificates, in place of the one the mock is configured with (PKI_CA). An account without one is answered without the member. A built-in account can be given another endResult: it keeps its label, its name and its CA and stays built in.",
         "parameters" : [ {
           "name" : "nationalIdentityNumber",
           "in" : "path",
@@ -581,6 +581,9 @@
           },
           "surname" : {
             "type" : "string"
+          },
+          "ca" : {
+            "type" : "string"
           }
         },
         "required" : [ "endResult" ]
@@ -718,6 +721,9 @@
             "type" : "string"
           },
           "surname" : {
+            "type" : "string"
+          },
+          "ca" : {
             "type" : "string"
           },
           "builtIn" : {

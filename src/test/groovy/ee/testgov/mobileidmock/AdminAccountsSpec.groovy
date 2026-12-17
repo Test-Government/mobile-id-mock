@@ -22,6 +22,9 @@ class AdminAccountsSpec extends MockSpec {
     static final String LT_PHONE = "+37000900013"
     static final String LT_CODE = code("3000101513")
 
+    /** A name a CA of the PKI could have. No PKI is asked in this spec. */
+    static final String OTHER_CA = "community-other.2016_x"
+
     static final String ERROR = '{"error":"%s","time":"{time}","traceId":"{traceId}"}'
     static final String NAMES = '"givenName":"TESTER ÕIE","surname":"MOCK-ŽŠ TESTING"'
 
@@ -132,9 +135,9 @@ class AdminAccountsSpec extends MockSpec {
         given:
         def asked = []
         def certs = new TestCertificateProvider()
-        startMock(certs: { country, code, type, PersonName name ->
-            asked << [country, code, name.givenName(), name.surname()]
-            certs.forIdentity(country, code, type, name)
+        startMock(certs: { ca, country, code, type, PersonName name ->
+            asked << [ca, country, code, name.givenName(), name.surname()]
+            certs.forIdentity(ca, country, code, type, name)
         } as CertificateProvider)
         put(LT_CODE, LT_PHONE, [endResult: "OK", givenName: "MARI-LIIS", surname: "O'TESTER"])
 
@@ -143,7 +146,87 @@ class AdminAccountsSpec extends MockSpec {
 
         then:
         response.jsonPath().getString("result") == "OK"
-        asked == [["LT", LT_CODE, "MARI-LIIS", "O'TESTER"]]
+        asked == [[null, "LT", LT_CODE, "MARI-LIIS", "O'TESTER"]]
+    }
+
+    def "an account that names a CA is answered with it, and its certificates are asked for under that CA: the signing and the authentication one"() {
+        given:
+        def asked = []
+        def certs = new TestCertificateProvider()
+        startMock(certs: { ca, country, code, type, PersonName name ->
+            asked << [ca, country, code, type.path()]
+            certs.forIdentity(ca, country, code, type, name)
+        } as CertificateProvider)
+
+        when:
+        def added = put(CODE, PHONE, [endResult: "OK", ca: "  " + OTHER_CA + " "])
+        def other = put(LT_CODE, LT_PHONE, [endResult: "OK"])
+
+        then: "the member stands before builtIn, and an account without a CA has no such member"
+        new String(added.asByteArray(), "UTF-8") == '{"label":"A1 EE","nationalIdentityNumber":"' + CODE + '","phoneNumber":"' + PHONE +
+                '","endResult":"OK",' + NAMES + ',"ca":"' + OTHER_CA + '","builtIn":false}'
+        !new String(other.asByteArray(), "UTF-8").contains('"ca"')
+        http().get(path(CODE, PHONE)).jsonPath().getString("ca") == OTHER_CA
+        http().get("/admin/accounts").jsonPath().getList("accounts")*.ca.findAll() == [OTHER_CA]
+
+        when:
+        def certificate = postJson("${BASE}/certificate", sessionRequest(PHONE, CODE))
+        def id = postJson("${BASE}/authentication", sessionRequest(PHONE, CODE)).jsonPath().getString("sessionID")
+        def authentication = http().get("${BASE}/authentication/session/${id}")
+        postJson("${BASE}/certificate", sessionRequest(LT_PHONE, LT_CODE))
+        postJson("${BASE}/certificate", sessionRequest(OK_PHONE, OK_CODE))
+
+        then:
+        certificate.jsonPath().getString("result") == "OK"
+        authentication.jsonPath().getString("result") == "OK"
+        asked == [[OTHER_CA, "EE", CODE, "sign"], [OTHER_CA, "EE", CODE, "auth"], [null, "LT", LT_CODE, "sign"], [null, "EE", OK_CODE, "sign"]]
+    }
+
+    def "an account that is replaced without a CA has none, and a blank one is none: #body"() {
+        given:
+        startMock()
+        put(CODE, PHONE, [endResult: "OK", ca: OTHER_CA])
+
+        when:
+        def replaced = put(CODE, PHONE, body)
+
+        then:
+        !new String(replaced.asByteArray(), "UTF-8").contains('"ca"')
+        http().get(path(CODE, PHONE)).jsonPath().getString("ca") == null
+
+        where:
+        body << [[endResult: "OK"], [endResult: "OK", ca: null], [endResult: "OK", ca: ""], [endResult: "OK", ca: "  "]]
+    }
+
+    def "a CA whose name the PKI could not have is refused, and so is any CA for a built-in account: #ca"() {
+        given:
+        startMock()
+
+        when:
+        def added = put(CODE, PHONE, [endResult: "OK", ca: ca])
+        def builtIn = put(OK_CODE, OK_PHONE, [endResult: "TIMEOUT", ca: OTHER_CA])
+
+        then:
+        added.statusCode() == 400
+        error(added) == String.format(ERROR, "ca must be the name of a CA: letters, digits, '.', '_' and '-'")
+        http().get(path(CODE, PHONE)).statusCode() == 404
+
+        and:
+        builtIn.statusCode() == 400
+        error(builtIn) == String.format(ERROR, "The CA of a built-in account cannot be changed")
+        http().get(path(OK_CODE, OK_PHONE)).jsonPath().getString("endResult") == "OK"
+
+        where:
+        ca << ["community/other", "community other", "../cas", "community-other?country=LT", "ÕIE", "a\nb", "..", "."]
+    }
+
+    def "a CA that is not a string is a body that cannot be read"() {
+        given:
+        startMock()
+
+        expect:
+        put(CODE, PHONE, [endResult: "OK", ca: 2016]).statusCode() == 400
+        http().get(path(CODE, PHONE)).statusCode() == 404
     }
 
     def "PUT of the pair of an added account replaces it and keeps its label; a session that exists is not changed"() {

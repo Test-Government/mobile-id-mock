@@ -30,8 +30,11 @@ import java.util.function.IntPredicate;
  * {@link CertAndKey} for the life of the process. Only when the PKI has no such leaf (404) does the mock
  * have it issued, and then both leaves of the identity in one call, since the PKI issues a leaf anew
  * every time it is asked and a second call would replace the certificates of the first. All of this
- * happens under one lock per identity (country and code), so concurrent first uses of an identity issue
- * it once, and no request to the PKI is made while a map is being updated.
+ * happens under one lock per identity (CA, country and code), so concurrent first uses of an identity
+ * issue it once, and no request to the PKI is made while a map is being updated.
+ *
+ * <p>A leaf is asked for under the CA the provider was made with, unless the caller names another: the
+ * PKI keeps its leaves per CA, so the same code under two CAs is two identities here.
  *
  * <p>The mock does not ask again for a leaf it holds. A PKI that lost its leaves (it keeps them in its
  * container) does not know the certificates this mock serves: restart the mock after the PKI.
@@ -41,14 +44,17 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
     private static final String P12_PASSWORD = "test";
 
     private final String baseUrl;
-    private final String ca;
+    private final String ownCa;
     private final Duration timeout;
     private final HttpClient http;
     private final PkiRequests requests;
     private final Map<String, CertAndKey> leaves = new ConcurrentHashMap<>();
     private final Map<String, Lock> identityLocks = new ConcurrentHashMap<>();
 
-    /** @param timeout for connecting to the PKI and, separately, for each of its answers */
+    /**
+     * @param ca      the issuing CA of a leaf whose caller names none
+     * @param timeout for connecting to the PKI and, separately, for each of its answers
+     */
     public EidTestPkiCertificateProvider(String baseUrl, String ca, Duration timeout) {
         this(baseUrl, ca, timeout, PkiRequests.NONE);
     }
@@ -57,15 +63,16 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
     public EidTestPkiCertificateProvider(String baseUrl, String ca, Duration timeout, PkiRequests requests) {
         this.requests = requests;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        this.ca = ca;
+        this.ownCa = ca;
         this.timeout = timeout;
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
     @Override
-    public CertAndKey forIdentity(String country, String nationalIdentityNumber, LeafType type, PersonName name) {
-        // The PKI keeps a distinct leaf per country for the same code, so the country is part of the identity.
-        String identity = country + "/" + nationalIdentityNumber;
+    public CertAndKey forIdentity(String namedCa, String country, String nationalIdentityNumber, LeafType type, PersonName name) {
+        String ca = namedCa == null ? ownCa : namedCa;
+        // The PKI keeps a distinct leaf per CA and per country for the same code, so both are part of the identity.
+        String identity = ca + "/" + country + "/" + nationalIdentityNumber;
         CertAndKey leaf = leaves.get(key(identity, type));
         if (leaf != null) {
             return leaf;
@@ -77,14 +84,14 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
             if (leaf != null) {
                 return leaf;
             }
-            byte[] p12 = fetchP12(country, nationalIdentityNumber, type);
+            byte[] p12 = fetchP12(ca, country, nationalIdentityNumber, type);
             if (p12 == null) {
-                issueBoth(country, nationalIdentityNumber, name);
+                issueBoth(ca, country, nationalIdentityNumber, name);
                 // The issue replaced whatever leaf of this identity the PKI had, so none that is held is current.
                 for (LeafType each : LeafType.values()) {
                     leaves.remove(key(identity, each));
                 }
-                p12 = fetchP12(country, nationalIdentityNumber, type);
+                p12 = fetchP12(ca, country, nationalIdentityNumber, type);
                 if (p12 == null) {
                     throw new PkiException("ee-eid-test-pki at " + baseUrl + " issued a leaf under " + ca
                             + " and then answered 404 to its PKCS#12");
@@ -102,7 +109,7 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
         return identity + "/" + type.path();
     }
 
-    private void issueBoth(String country, String code, PersonName name) {
+    private void issueBoth(String ca, String country, String code, PersonName name) {
         String body = JsonBody.object()
                 .string("code", code)
                 .string("surname", name.surname())
@@ -128,7 +135,7 @@ public final class EidTestPkiCertificateProvider implements CertificateProvider 
     }
 
     /** The PKCS#12 of a leaf, or {@code null} when the PKI answers 404: it has no such leaf, or no such CA. */
-    private byte[] fetchP12(String country, String code, LeafType type) {
+    private byte[] fetchP12(String ca, String country, String code, LeafType type) {
         // The identity number stays out of what is logged: the path is described without it.
         String described = "GET /cas/" + ca + "/leaves/{code}/" + type.path() + ".p12";
         URI uri = URI.create(baseUrl + "/cas/" + ca + "/leaves/" + code + "/" + type.path()

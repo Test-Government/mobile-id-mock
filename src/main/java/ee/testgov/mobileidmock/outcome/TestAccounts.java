@@ -14,7 +14,8 @@ import java.util.Optional;
  * SK's DEMO service. More can be added while the mock runs ({@link #put}); they are in the memory of
  * the process, without a bound on their number. A built-in account can be given another result
  * ({@link #put}) and is set back to what it was built as by {@link #remove}; it keeps its name and is
- * never removed.
+ * never removed. An added account can name the CA its certificates are issued under (docs/adr/0014);
+ * a built-in one never does.
  *
  * <p>The registry can be given accounts to start with ({@link #TestAccounts(List)}): each is set as
  * {@link #put} sets it, in the order given. {@link #reset} goes back to the accounts the registry
@@ -38,14 +39,22 @@ public final class TestAccounts {
     /**
      * @param label   the account's number and country, as in {@code 07 EE}, or {@code A7 EE} for an added
      *                one: what a log says in place of the pair
+     * @param ca      the PKI's name of the CA the account's certificates are issued under, or
+     *                {@code null} for the CA the mock is configured with
      * @param builtIn whether the account is one of the mock's own
      */
     public record Account(String label, String phoneNumber, String nationalIdentityNumber, EndResult endResult,
-                          String givenName, String surname, boolean builtIn) {
+                          String givenName, String surname, String ca, boolean builtIn) {
     }
 
     /** An account to start with: what {@link #put} takes. */
-    public record Start(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname) {
+    public record Start(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname,
+                        String ca) {
+
+        /** An account under the CA the mock is configured with. */
+        public Start(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname) {
+            this(phoneNumber, nationalIdentityNumber, endResult, givenName, surname, null);
+        }
     }
 
     /**
@@ -112,7 +121,8 @@ public final class TestAccounts {
             add("LT", LITHUANIA, "30001015", number);
         }
         for (Start account : start) {
-            put(account.phoneNumber(), account.nationalIdentityNumber(), account.endResult(), account.givenName(), account.surname());
+            put(account.phoneNumber(), account.nationalIdentityNumber(), account.endResult(), account.givenName(), account.surname(),
+                    account.ca());
         }
         addedAtStart = new LinkedHashMap<>(added);
         changedAtStart = new HashMap<>(changed);
@@ -155,9 +165,18 @@ public final class TestAccounts {
      * Adds an account, or replaces the account that has the pair: that one keeps its label. A built-in
      * one stays built in and keeps the name it was built with, whatever name is given here: its
      * certificate is the PKI's for as long as the PKI has it, and no reset of the mock would take a
-     * name back out of it.
+     * name back out of it. For the same reason it keeps the CA the mock is configured with.
+     *
+     * @param ca the PKI's name of the CA of an added account's certificates, or {@code null} for the
+     *           CA the mock is configured with
      */
     public Account put(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname) {
+        return put(phoneNumber, nationalIdentityNumber, endResult, givenName, surname, null);
+    }
+
+    /** As {@link #put(String, String, EndResult, String, String)}, with the CA of an added account. */
+    public Account put(String phoneNumber, String nationalIdentityNumber, EndResult endResult, String givenName, String surname,
+                       String ca) {
         String key = key(phoneNumber, nationalIdentityNumber);
         Account builtIn = accounts.get(key);
         synchronized (added) {
@@ -167,13 +186,13 @@ public final class TestAccounts {
                     return builtIn;
                 }
                 Account account = new Account(builtIn.label(), phoneNumber, nationalIdentityNumber, endResult,
-                        builtIn.givenName(), builtIn.surname(), true);
+                        builtIn.givenName(), builtIn.surname(), null, true);
                 changed.put(key, account);
                 return account;
             }
             Account before = added.get(key);
             String label = before != null ? before.label() : "A" + ++lastAdded + " " + OutcomeEngine.country(phoneNumber);
-            Account account = new Account(label, phoneNumber, nationalIdentityNumber, endResult, givenName, surname, false);
+            Account account = new Account(label, phoneNumber, nationalIdentityNumber, endResult, givenName, surname, ca, false);
             added.put(key, account);
             return account;
         }
@@ -239,7 +258,7 @@ public final class TestAccounts {
         String firstTenDigits = identityPrefix + suffix;
         String nationalIdentityNumber = firstTenDigits + checkDigit(firstTenDigits);
         accounts.put(key(phoneNumber, nationalIdentityNumber),
-                new Account(suffix + " " + country, phoneNumber, nationalIdentityNumber, RESULTS[number - 1], GIVEN_NAME, SURNAME, true));
+                new Account(suffix + " " + country, phoneNumber, nationalIdentityNumber, RESULTS[number - 1], GIVEN_NAME, SURNAME, null, true));
     }
 
     private static String key(String phoneNumber, String nationalIdentityNumber) {

@@ -170,7 +170,7 @@ public final class SessionService {
     }
 
     private CertAndKey leaf(OutcomeEngine.Resolution resolution, LeafType type) {
-        return certificates.forIdentity(resolution.country(), resolution.nationalIdentityNumber(), type,
+        return certificates.forIdentity(resolution.ca(), resolution.country(), resolution.nationalIdentityNumber(), type,
                 new PersonName(resolution.givenName(), resolution.surname()));
     }
 

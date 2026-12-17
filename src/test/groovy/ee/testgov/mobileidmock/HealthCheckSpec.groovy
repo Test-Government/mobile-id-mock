@@ -38,7 +38,7 @@ class HealthCheckSpec extends MockSpec {
 
     def "a certificate provider that fails is 500 with the error body and the mock's fixed message"() {
         given:
-        startMock(certs: { country, code, type, name -> throw new PkiException("ee-eid-test-pki is unreachable") } as CertificateProvider)
+        startMock(certs: { ca, country, code, type, name -> throw new PkiException("ee-eid-test-pki is unreachable") } as CertificateProvider)
 
         when:
         def response = postJson("${BASE}/signature", sessionRequest(OK_PHONE, OK_CODE))

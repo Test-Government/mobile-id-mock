@@ -52,14 +52,14 @@ class AccountsFileSpec extends MockSpec {
         given:
         startMock(certs: new TestCertificateProvider(), accountsFile: file([accounts: [
                 entry(LT_CODE, LT_PHONE, "TIMEOUT"),
-                entry(CODE, PHONE, "OK", [givenName: " MARI-LIIS ", surname: "O'TESTER"])]]))
+                entry(CODE, PHONE, "OK", [givenName: " MARI-LIIS ", surname: "O'TESTER", ca: " " + AdminAccountsSpec.OTHER_CA])]]))
 
         expect:
         listed().size() == 24
         listed()[22] == [label: "A1 LT", nationalIdentityNumber: LT_CODE, phoneNumber: LT_PHONE, endResult: "TIMEOUT",
                          givenName: TestAccounts.GIVEN_NAME, surname: TestAccounts.SURNAME, builtIn: false]
         listed()[23] == [label: "A2 EE", nationalIdentityNumber: CODE, phoneNumber: PHONE, endResult: "OK",
-                         givenName: "MARI-LIIS", surname: "O'TESTER", builtIn: false]
+                         givenName: "MARI-LIIS", surname: "O'TESTER", ca: AdminAccountsSpec.OTHER_CA, builtIn: false]
 
         and: "they are accounts of the API"
         def id = postJson("${BASE}/signature", sessionRequest(PHONE, CODE)).jsonPath().getString("sessionID")
@@ -96,6 +96,7 @@ class AccountsFileSpec extends MockSpec {
         given: "a mock with an added account and a built-in one that was given another result"
         startMock()
         http().contentType(ContentType.JSON).body([endResult: "SIM_ERROR", givenName: "MARI"]).put(AdminAccountsSpec.path(CODE, PHONE))
+        http().contentType(ContentType.JSON).body([endResult: "OK", ca: AdminAccountsSpec.OTHER_CA]).put(AdminAccountsSpec.path(LT_CODE, LT_PHONE))
         http().contentType(ContentType.JSON).body([endResult: "TIMEOUT"]).put(AdminAccountsSpec.path(OK_CODE, OK_PHONE))
         byte[] saved = http().get("/admin/accounts").asByteArray()
         app.stop()
@@ -105,6 +106,7 @@ class AccountsFileSpec extends MockSpec {
 
         then:
         http().get("/admin/accounts").asByteArray() == saved
+        listed()*.ca.findAll() == [AdminAccountsSpec.OTHER_CA]
         listed().find { it.phoneNumber == OK_PHONE } == [label: "01 EE", nationalIdentityNumber: OK_CODE, phoneNumber: OK_PHONE,
                                                          endResult: "TIMEOUT", givenName: TestAccounts.GIVEN_NAME,
                                                          surname: TestAccounts.SURNAME, builtIn: true]
@@ -193,6 +195,9 @@ class AccountsFileSpec extends MockSpec {
         [accounts: [entry(CODE, PHONE, "ok")]]                                                       || "entry 1: endResult allowed values are: OK, TIMEOUT, NOT_MID_CLIENT, USER_CANCELLED, SIGNATURE_HASH_MISMATCH, PHONE_ABSENT, DELIVERY_ERROR, SIM_ERROR"
         [accounts: [entry(CODE, PHONE, "OK", [givenName: "MARI\n"]), entry(LT_CODE, LT_PHONE, "OK", [surname: "MARI\tTAMM"])]] || "entry 2: surname must not contain control characters"
         [accounts: [entry(CODE, PHONE, "OK"), entry(OK_CODE, OK_PHONE, "TIMEOUT", [givenName: "MARI"])]] || "entry 2: The name of a built-in account cannot be changed"
+        [accounts: [entry(OK_CODE, OK_PHONE, "TIMEOUT", [ca: AdminAccountsSpec.OTHER_CA])]]          || "entry 1: The CA of a built-in account cannot be changed"
+        [accounts: [entry(CODE, PHONE, "OK", [ca: "community/other"])]]                              || "entry 1: ca must be the name of a CA: letters, digits, '.', '_' and '-'"
+        [accounts: [entry(CODE, PHONE, "OK", [ca: 2016])]]                                           || 'the file is not JSON of the form {"accounts":[{...}]} with strings for members'
         [accounts: [entry(CODE, PHONE, "OK"), entry(LT_CODE, LT_PHONE, "OK"), entry(CODE, PHONE, "TIMEOUT")]] || "entry 3 names the pair of entry 1"
         [accounts: [entry(OK_CODE, OK_PHONE, "OK"), entry(OK_CODE, OK_PHONE, "OK")]]                 || "entry 2 names the pair of entry 1"
     }

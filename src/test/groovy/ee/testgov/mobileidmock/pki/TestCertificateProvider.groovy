@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
  * certificate profiles of the fixtures ({@link TestCerts#fromProfile}), one per identity and leaf type,
  * as the PKI keeps them. Unless a test says otherwise the profiles are those of DEMO's current chain
  * (fixtures {@code *-ok-eidq2021e*}), and for the mock's account that stands for DEMO's RSA-only user
- * those of that user (fixtures {@code *-ok-rsa*}).
+ * those of that user (fixtures {@code *-ok-rsa*}). The CA a caller names is part of the identity, as
+ * with the PKI, and changes nothing else about a leaf.
  */
 class TestCertificateProvider implements CertificateProvider {
 
@@ -41,8 +42,8 @@ class TestCertificateProvider implements CertificateProvider {
     }
 
     @Override
-    CertAndKey forIdentity(String country, String nationalIdentityNumber, LeafType type, PersonName name) {
-        leaves.computeIfAbsent("${country}/${nationalIdentityNumber}/${type}".toString()) {
+    CertAndKey forIdentity(String ca, String country, String nationalIdentityNumber, LeafType type, PersonName name) {
+        leaves.computeIfAbsent("${ca}/${country}/${nationalIdentityNumber}/${type}".toString()) {
             Map profile = profiles[type] ?: (nationalIdentityNumber == RSA_ONLY_CODE ? RSA : EC)[type]
             def issuer = issuers.computeIfAbsent("${profile.issuer}/${profile.signatureAlgorithm.name}".toString()) { TestCerts.issuerFor(profile) }
             TestCerts.fromProfile(profile, issuer, country, nationalIdentityNumber, name)

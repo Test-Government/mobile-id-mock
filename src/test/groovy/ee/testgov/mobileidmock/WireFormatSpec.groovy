@@ -221,7 +221,7 @@ class WireFormatSpec extends MockSpec {
 
     def "a failure of the mock itself is 500 with a fixed message, whatever failed: #failure.class.simpleName"() {
         given:
-        startMock(certs: { country, code, type, name -> throw failure } as CertificateProvider)
+        startMock(certs: { ca, country, code, type, name -> throw failure } as CertificateProvider)
 
         when:
         def response = postJson("${BASE}/${path}", sessionRequest(OK.phoneNumber, OK.nationalIdentityNumber))

@@ -1,6 +1,8 @@
 # 0004 Certificates come from ee-eid-test-pki at run time; the mock holds no key material
 
-Status: proposed 2026-11-27
+Status: proposed 2026-11-27; in part replaced by
+[0014](0014-an-added-account-names-its-ca.md): the issuing CA is `PKI_CA` unless an added account
+names another of the same PKI. The rest stands.
 
 ## Context
 
