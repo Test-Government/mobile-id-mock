@@ -34,17 +34,20 @@ public final class Answers {
     /**
      * An account under {@code /admin/accounts}: {@code label}, {@code nationalIdentityNumber},
      * {@code phoneNumber}, {@code endResult}, {@code givenName}, {@code surname}, {@code builtIn}, all
-     * seven always.
+     * seven always, and before {@code builtIn} the member {@code ca} for an account that names its CA.
      */
     public static JsonBody json(TestAccounts.Account account) {
-        return JsonBody.object()
+        JsonBody json = JsonBody.object()
                 .string("label", account.label())
                 .string("nationalIdentityNumber", account.nationalIdentityNumber())
                 .string("phoneNumber", account.phoneNumber())
                 .string("endResult", account.endResult().name())
                 .string("givenName", account.givenName())
-                .string("surname", account.surname())
-                .bool("builtIn", account.builtIn());
+                .string("surname", account.surname());
+        if (account.ca() != null) {
+            json = json.string("ca", account.ca());
+        }
+        return json.bool("builtIn", account.builtIn());
     }
 
     /** The list of accounts: {@code accounts}, an array of them in the order given. */

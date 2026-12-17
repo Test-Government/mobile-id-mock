@@ -3,6 +3,8 @@
 Status: proposed 2026-12-14; in part replaced by
 [0013](0013-accounts-from-a-file-at-start.md): a mock can start with accounts from a file, which
 a restart does not lose, and a reset goes back to what the mock started with. The rest stands.
+[0014](0014-an-added-account-names-its-ca.md) adds a member to an account, the CA of its
+certificates, and replaces nothing here.
 
 ## Context
 

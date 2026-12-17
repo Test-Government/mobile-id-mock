@@ -20,11 +20,15 @@ class EidTestPkiCertificateProviderSpec extends Specification {
 
     static final PersonName NAME = new PersonName(TestAccounts.GIVEN_NAME, TestAccounts.SURNAME)
     static final String CA = "community-eidq2021e"
+    /** A second CA of the PKI: an account can name it in place of the provider's own. */
+    static final String OTHER_CA = "community-other"
     static final String CODE = "30001010015"
 
     Javalin pki
     /** What the PKI holds now, by country/code/type. */
     Map<String, CertAndKey> held = new ConcurrentHashMap<>()
+    /** What the PKI holds under its second CA, by the same. */
+    Map<String, CertAndKey> heldOther = new ConcurrentHashMap<>()
     List<Map> issueCalls = new CopyOnWriteArrayList<>()
     List<String> fetches = new CopyOnWriteArrayList<>()
     /** Makes every answer of the PKI this slow. */
@@ -34,28 +38,31 @@ class EidTestPkiCertificateProviderSpec extends Specification {
 
     def cleanup() { pki?.stop() }
 
-    private void issueAtPki(String country, String code, List<String> types) {
-        types.each { held["${country}/${code}/${it}".toString()] = TestCerts.selfSigned(country, code, NAME) }
+    private void issueAtPki(String country, String code, List<String> types, Map<String, CertAndKey> under = held) {
+        types.each { under["${country}/${code}/${it}".toString()] = TestCerts.selfSigned(country, code, NAME) }
     }
+
+    private Map<String, CertAndKey> heldUnder(String ca) { ca == CA ? held : ca == OTHER_CA ? heldOther : null }
 
     private EidTestPkiCertificateProvider provider(String ca = CA, Duration timeout = Duration.ofSeconds(5)) {
         pki = Javalin.create {
             it.startup.showJavalinBanner = false
             it.routes.post("/cas/{ca}/leaves") { ctx ->
                 Thread.sleep(delayMs)
-                if (ctx.pathParam("ca") != CA) {
+                if (heldUnder(ctx.pathParam("ca")) == null) {
                     ctx.status(404).result('{"error":"no such issuing CA: ' + ctx.pathParam("ca") + '","status":404}')
                     return
                 }
                 Map body = new JsonSlurper().parseText(ctx.body()) as Map
                 issueCalls << [path: ctx.path() + "?" + ctx.queryString(), body: body]
-                issueAtPki(ctx.queryParam("country"), body.code as String, body.type == "both" ? ["auth", "sign"] : [body.type as String])
+                issueAtPki(ctx.queryParam("country"), body.code as String, body.type == "both" ? ["auth", "sign"] : [body.type as String],
+                        heldUnder(ctx.pathParam("ca")))
                 ctx.status(201).result('{"issued":[]}')
             }
             it.routes.get("/cas/{ca}/leaves/{code}/{type}.p12") { ctx ->
                 Thread.sleep(delayMs)
                 fetches << (ctx.path() + "?" + ctx.queryString()).toString()
-                def leaf = ctx.pathParam("ca") == CA ? held["${ctx.queryParam("country")}/${ctx.pathParam("code")}/${ctx.pathParam("type")}".toString()] : null
+                def leaf = heldUnder(ctx.pathParam("ca"))?.get("${ctx.queryParam("country")}/${ctx.pathParam("code")}/${ctx.pathParam("type")}".toString())
                 if (leaf == null) {
                     ctx.status(404).result('{"error":"no such leaf; issue it first","status":404}')
                 } else {
@@ -147,6 +154,48 @@ class EidTestPkiCertificateProviderSpec extends Specification {
 
         and: "a leaf is fetched until the mock has it and never after: 404, then the issued one, then the other type"
         fetches*.replaceAll(/.*\/(\w+)\.p12.*/, '$1') == ["sign", "sign", "auth"]
+    }
+
+    def "the same code is another identity under another CA: a leaf of each, issued and kept apart"() {
+        given:
+        def provider = provider()
+
+        when:
+        def own = provider.forIdentity("EE", CODE, LeafType.SIGN, NAME)
+        def other = provider.forIdentity(OTHER_CA, "EE", CODE, LeafType.SIGN, NAME)
+        def named = provider.forIdentity(CA, "EE", CODE, LeafType.SIGN, NAME)
+
+        then:
+        issueCalls*.path == ["/cas/${CA}/leaves?country=EE".toString(), "/cas/${OTHER_CA}/leaves?country=EE".toString()]
+        own.certificate() == held["EE/${CODE}/sign".toString()].certificate()
+        other.certificate() == heldOther["EE/${CODE}/sign".toString()].certificate()
+        own.certificate() != other.certificate()
+
+        and: "the provider's own CA by its name is the provider's own CA"
+        named.is(own)
+
+        when: "each is asked for again"
+        fetches.clear()
+
+        then:
+        provider.forIdentity(OTHER_CA, "EE", CODE, LeafType.SIGN, NAME).is(other)
+        provider.forIdentity("EE", CODE, LeafType.SIGN, NAME).is(own)
+        fetches == []
+    }
+
+    def "a CA a caller names that the PKI does not have is refused by its name, and the provider's own still issues"() {
+        given:
+        def provider = provider()
+
+        when:
+        provider.forIdentity("no-such-ca", "EE", CODE, LeafType.SIGN, NAME)
+
+        then:
+        def e = thrown(PkiException)
+        e.message == "ee-eid-test-pki at http://localhost:${pki.port()} has no issuing CA no-such-ca"
+
+        and:
+        provider.forIdentity("EE", CODE, LeafType.SIGN, NAME).certificate() == held["EE/${CODE}/sign".toString()].certificate()
     }
 
     def "the same code is another identity in another country"() {

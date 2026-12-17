@@ -7,7 +7,8 @@ import io.javalin.openapi.OpenApiRequired;
 
 /**
  * Parsed body of {@code PUT /admin/accounts/{nationalIdentityNumber}/{phoneNumber}} (unknown fields
- * ignored): the session result of the account, and the name its certificates are issued under.
+ * ignored): the session result of the account, the name its certificates are issued under, and the
+ * PKI's name of the CA that issues them, where it is not the one the mock is configured with.
  * {@code endResult} is read as text so that the route words the refusal of a value that is none of
  * {@link EndResult}; the OpenAPI document describes it as that enum.
  */
@@ -15,5 +16,6 @@ import io.javalin.openapi.OpenApiRequired;
 public record AccountRequest(
         @OpenApiRequired @OpenApiPropertyType(definedBy = EndResult.class) String endResult,
         String givenName,
-        String surname) {
+        String surname,
+        String ca) {
 }

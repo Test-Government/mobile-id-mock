@@ -18,7 +18,7 @@ class TestAccountsSpec extends Specification {
     def "a registry that is given accounts to start with has them under the labels A1, A2 and goes back to them when it is reset"() {
         given: "two accounts by the rule with a number above 11, and another result for account 07 of Estonia"
         def accounts = new TestAccounts([
-                new TestAccounts.Start("+37200900012", "30001010124", EndResult.OK, "MARI", "TAMM"),
+                new TestAccounts.Start("+37200900012", "30001010124", EndResult.OK, "MARI", "TAMM", "community-other"),
                 new TestAccounts.Start("+37000900013", "3000101513" + TestAccounts.checkDigit("3000101513"), EndResult.TIMEOUT, TestAccounts.GIVEN_NAME, TestAccounts.SURNAME),
                 new TestAccounts.Start("+37200900007", "30001010070", EndResult.SIM_ERROR, TestAccounts.GIVEN_NAME, TestAccounts.SURNAME)])
         def atStart = accounts.listed()
@@ -26,6 +26,8 @@ class TestAccountsSpec extends Specification {
         expect:
         atStart.size() == 24
         atStart*.label().drop(22) == ["A1 EE", "A2 LT"]
+        atStart*.ca().drop(22) == ["community-other", null]
+        atStart.take(22).every { it.ca() == null }
         accounts.find("+37200900007", "30001010070").get().endResult() == EndResult.SIM_ERROR
         accounts.builtIn("+37200900007", "30001010070").get().endResult() == EndResult.USER_CANCELLED
 

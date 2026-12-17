@@ -25,7 +25,8 @@ Certificates aren't embedded: the mock fetches each user's leaves and keys at ru
 [ee-eid-test-pki](https://github.com/Test-Government/ee-eid-test-pki) (`PKI_BASE_URL`, issuing CA
 `PKI_CA`), so a client's OCSP/CRL validation resolves against that PKI. **An `OK` flow needs a PKI
 that has the Mobile-ID issuer `PKI_CA` names**; without one it needs a `CertificateProvider` of the
-caller's own, as the tests have. See [Run with the test PKI](#run-with-the-test-pki).
+caller's own, as the tests have. See [Run with the test PKI](#run-with-the-test-pki). An added
+account can name another CA of that PKI ([Adding accounts](#adding-accounts)).
 
 How the mock uses the PKI (`pki/EidTestPkiCertificateProvider`):
 
@@ -374,8 +375,8 @@ pair, the identity number first:
 | Method and path | Answer |
 | --- | --- |
 | `GET /admin/accounts` | `{accounts}`: every account, the 22 built-in ones as they are now and then the added ones in the order of adding |
-| `GET /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | that account, built-in or added: `{label, nationalIdentityNumber, phoneNumber, endResult, givenName, surname, builtIn}` |
-| `PUT /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | adds the account, or replaces the account that has the pair, built-in or added, and answers it. Body: `{endResult, givenName, surname}` |
+| `GET /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | that account, built-in or added: `{label, nationalIdentityNumber, phoneNumber, endResult, givenName, surname, builtIn}`, and `ca` before `builtIn` when the account names a CA |
+| `PUT /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | adds the account, or replaces the account that has the pair, built-in or added, and answers it. Body: `{endResult, givenName, surname, ca}` |
 | `DELETE /admin/accounts/{nationalIdentityNumber}/{phoneNumber}` | removes the added account and answers it; sets a built-in account back to what it was built as and answers that |
 | `POST /admin/accounts/reset` | goes back to the accounts the mock started with and answers that list: removes every added account, sets every built-in one back and, when the mock started with a file, sets the file's accounts again |
 
@@ -387,12 +388,33 @@ curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content
 - **`endResult`** is one of the session results of the table above and has to be there.
   `givenName` and `surname` are the name the account's certificates are issued under; one that
   is absent or blank is the name the built-in accounts were built with.
+- **`ca`** is the PKI's name of the CA that issues the account's certificates, the signing and
+  the authentication one, in place of the CA the mock is configured with (`PKI_CA`). It is
+  optional. An account without one is answered without the member, and a `PUT` without it
+  replaces an account that had one by an account that has none.
+  ```sh
+  curl -X PUT localhost:8080/admin/accounts/30001010124/+37200900012   -H 'Content-Type: application/json' -d '{"endResult":"OK","ca":"<the PKI's name of the CA>"}'
+  ```
+  - **The name is letters, digits, `.`, `_` and `-`**, kept without the white space around it,
+    and not `.` or `..`. Any other is 400 with `ca must be the name of a CA: letters, digits, '.', '_' and '-'`.
+  - **The mock does not ask whether the PKI has that CA.** With one it lacks, whatever needs the
+    account's certificate is HTTP 500, and the log says `has no issuing CA <name>`: the
+    certificate request, and a session that ends as `OK`. An account with another result needs
+    no certificate for its session.
+  - **A built-in account has no `ca`**: a `PUT` that gives one any is 400 with
+    `The CA of a built-in account cannot be changed`. The built-in accounts are the mock's as
+    configured.
+  - **The same identity number under two CAs is two leaves**, one in each. Replacing an account
+    with another `ca` makes the mock ask that CA from then on; the leaf under the first stays
+    in the PKI.
+  - **Whoever validates the certificate needs that CA's chain**: the PKI serves every CA it
+    has, and a relying party trusts the ones it is given.
 - **An added account does what a built-in one with its result does**: the certificate request
   answers `OK` unless the result is `NOT_MID_CLIENT`, a session ends with the result, and the
   country of the certificate follows the phone number. A session that exists is not changed by
   adding, replacing or removing an account.
 - **A built-in account can be given another result and cannot be removed.** After a `PUT` it
-  keeps its label, its place in the list and its name, and `builtIn` stays `true`. `DELETE`
+  keeps its label, its place in the list, its name and its CA, and `builtIn` stays `true`. `DELETE`
   sets it back to what it was built as, and so does `reset` unless the mock started with a file
   that gives it another result. The table above is true of a mock without such a file that was
   just started or reset; `GET /admin/accounts` says what a running one does.
@@ -429,7 +451,7 @@ them. Without the variable there is no file and nothing here applies.
 ```json
 {"accounts": [
   {"nationalIdentityNumber": "30001010124", "phoneNumber": "+37200900012", "endResult": "USER_CANCELLED"},
-  {"nationalIdentityNumber": "30001015131", "phoneNumber": "+37000900013", "endResult": "OK", "givenName": "MARI", "surname": "TAMM"}
+  {"nationalIdentityNumber": "30001015131", "phoneNumber": "+37000900013", "endResult": "OK", "givenName": "MARI", "surname": "TAMM", "ca": "<the PKI's name of a CA>"}
 ]}
 ```
 
@@ -444,8 +466,8 @@ docker run --rm -p 8080:8080 -v "$PWD/accounts.json:/accounts.json:ro" -e ACCOUN
   a byte order mark, and has nothing after the object.
 - **An entry is a `PUT` of that account** and is held to the same: the form of the pair, an
   `endResult` of the mock's, names without control characters and kept without the white space
-  around them. An entry for a built-in pair gives that account the entry's result and has the
-  built-in name or none.
+  around them, and a `ca` of the form a CA's name has, or none. An entry for a built-in pair
+  gives that account the entry's result, has the built-in name or none and has no `ca`.
 - **The accounts of the file are added accounts**, with `builtIn` false and the labels `A1`,
   `A2` and so on in the order of the file, the same at every start. The list has them after the
   built-in accounts and before those added over the routes, whose labels go on counting.
@@ -501,7 +523,7 @@ puts its pair in the log.
 | --------------------- | -------------------------------------- | ---------------------------------------- |
 | `PORT`                | `8080`                                 | HTTP port                                |
 | `PKI_BASE_URL`        | `http://eid-test-pki:8082`             | ee-eid-test-pki management API           |
-| `PKI_CA`              | `community-eidq2021e`                  | Issuing CA of the leaves in that PKI     |
+| `PKI_CA`              | `community-eidq2021e`                  | Issuing CA of the leaves in that PKI, for every account that names none |
 | `PKI_TIMEOUT_MS`      | `10000`                                | Timeout of every call to that PKI: for connecting, and for each answer |
 | `RP_UUID`             | `00000000-0000-0000-0000-000000000000` | DEMO relying party UUID (case-sensitive) |
 | `RP_NAME`             | `DEMO`                                 | DEMO relying party name (any case)       |
@@ -687,9 +709,16 @@ without a verdict ends like one that matched.
   The fixtures hold the profiles of eight DEMO certificates, for signing and authentication, of
   three chains; a PKI leaf is compared with two of them, the signing and the authentication
   certificate of one chain.
-- **One profile per leaf type.** DEMO issues different users certificates of different chains, with an
-  EC or an RSA key and with the common name in different orders. The mock asks the PKI for one kind;
-  only the tests' provider builds the others.
+- **A CA an account names has not been tried with a PKI.** The build has the provider ask a
+  stand-in for the PKI's management API under two CAs, and `scripts/e2e.sh` runs its `OK` flows
+  with account 01, under `PKI_CA`. No leaf of a second CA has been issued by a PKI for the
+  mock, validated or compared with DEMO's profile: the comparison is with the profiles of one
+  chain (above).
+- **One profile per CA and leaf type.** DEMO issues different users certificates of different
+  chains, with an EC or an RSA key and with the common name in different orders. What a leaf
+  looks like is the PKI's for the CA it is asked under: the built-in accounts all have the one
+  kind of `PKI_CA`, an added account that of the CA it names, and the mock has no setting of
+  its own for the key or the name's order. Only the tests' provider builds the others.
 - **Timing.** Every session completes after the one configured delay. On DEMO the delay depends on
   the test number (immediately for `NOT_MID_CLIENT` and `DELIVERY_ERROR`, 1.5 to 15 s for the others).
 - **A second poll of the same session** does not end the first one with `RUNNING`, as the
@@ -738,7 +767,8 @@ mock's own choice. These are all of them:
   on the mock it is answered ([Metrics](#metrics)), and what DEMO answers there is not known.
 - **`/admin/accounts`** is the mock's own as well ([Adding accounts](#adding-accounts)): every
   answer there, the wording of each refusal and a built-in account that can be given another
-  result are the mock's choice. So are the file of accounts a mock starts with
+  result are the mock's choice. So is the CA an added account names: on DEMO the chain of a
+  user's certificates is SK's to set. So are the file of accounts a mock starts with
   ([Accounts from a file](#accounts-from-a-file)), its form and each reason it is refused for.
   DEMO's users are SK's to set, and nothing of the kind is in its API.
 - **A method a route does not have**: 405 with `Method not allowed: <METHOD>` and no `Allow` header.

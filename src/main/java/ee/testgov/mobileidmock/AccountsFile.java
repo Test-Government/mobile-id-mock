@@ -24,7 +24,7 @@ import java.util.Map;
  * The accounts the mock starts with, read once from the file {@code ACCOUNTS_FILE} names
  * (docs/adr/0013). The file has the shape {@code GET /admin/accounts} answers, so the list of a
  * running mock is such a file: {@code {"accounts":[{nationalIdentityNumber, phoneNumber, endResult,
- * givenName, surname}]}}, the two names optional and any other member ignored, and nothing after the
+ * givenName, surname, ca}]}}, the names and the CA optional and any other member ignored, and nothing after the
  * object. An entry is held to what a {@code PUT} of the account is held to ({@link AdminRoutes#checked}).
  *
  * <p>A file that cannot be used is refused whole, and the mock does not start. The reason names an
@@ -53,7 +53,8 @@ public final class AccountsFile {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Entry(String nationalIdentityNumber, String phoneNumber, String endResult, String givenName, String surname) {
+    record Entry(String nationalIdentityNumber, String phoneNumber, String endResult, String givenName, String surname,
+                 String ca) {
     }
 
     /**
@@ -128,6 +129,6 @@ public final class AccountsFile {
             throw new BadRequestException("phoneNumber must not be null");
         }
         return AdminRoutes.checked(builtIn, entry.phoneNumber(), entry.nationalIdentityNumber(),
-                entry.endResult(), entry.givenName(), entry.surname());
+                entry.endResult(), entry.givenName(), entry.surname(), entry.ca());
     }
 }
