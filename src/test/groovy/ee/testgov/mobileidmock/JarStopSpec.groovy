@@ -37,6 +37,31 @@ class JarStopSpec extends Specification {
         new ServerSocket(0).withCloseable { it.localPort }
     }
 
+    def "the jar does not start with an accounts file it cannot use: one line in the log, exit code 1"() {
+        given: "a file whose second entry has no end result"
+        Path accounts = directory.resolve("accounts.json")
+        Files.writeString(accounts, Template.JSON.writeValueAsString([accounts: [
+                [nationalIdentityNumber: AdminAccountsSpec.CODE, phoneNumber: AdminAccountsSpec.PHONE, endResult: "OK"],
+                [nationalIdentityNumber: AdminAccountsSpec.LT_CODE, phoneNumber: AdminAccountsSpec.LT_PHONE]]]))
+        Path log = directory.resolve("mock.log")
+        def builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-XX:+ExitOnOutOfMemoryError", "-jar", System.getProperty("mock.jar"))
+        builder.environment().putAll(PORT: freePort() as String, ACCOUNTS_FILE: accounts.toString())
+        builder.environment().remove("JAVA_TOOL_OPTIONS")
+        builder.redirectErrorStream(true).redirectOutput(log.toFile())
+
+        when:
+        mock = builder.start()
+        boolean ended = mock.waitFor(60, TimeUnit.SECONDS)
+
+        then:
+        ended
+        mock.exitValue() == 1
+        Files.readString(log).contains("Not started: ACCOUNTS_FILE ${accounts}: entry 2: endResult must not be null")
+        !Files.readString(log).contains("listening on")
+        !Files.readString(log).contains("Exception")
+    }
+
     def "the jar answers an open status poll after SIGTERM and then ends"() {
         given: "the jar as a process of its own, with sessions that complete after 3 seconds"
         int port = freePort()

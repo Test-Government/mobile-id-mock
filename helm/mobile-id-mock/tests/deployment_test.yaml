@@ -156,6 +156,7 @@ tests:
             - {name: PKI_BASE_URL, value: "http://pki.example.invalid:8082"}
             - {name: PKI_CA, value: community-eidq2021e}
             - {name: PKI_TIMEOUT_MS, value: "10000"}
+            - {name: ACCOUNTS_FILE, value: ""}
             - {name: COMPLETION_DELAY_MS, value: "1000"}
             - {name: RP_NAME, value: DEMO}
             - {name: RP_UUID, value: 00000000-0000-0000-0000-000000000000}
@@ -221,7 +222,11 @@ tests:
       config.COMPLETION_DELAY_MS: 0
       config.SESSION_TTL_MINUTES: 60
       config.STOP_TIMEOUT_MS: 5000
+      config.ACCOUNTS_FILE: /accounts/accounts.json
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: ACCOUNTS_FILE, value: /accounts/accounts.json}
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: STOP_TIMEOUT_MS, value: "5000"}
@@ -278,12 +283,12 @@ tests:
             fieldRef:
               fieldPath: metadata.name
     asserts:
-      - lengthEqual: {path: "spec.template.spec.containers[0].env", count: 11}
-      - equal:
-          path: spec.template.spec.containers[0].env[9]
-          value: {name: JAVA_TOOL_OPTIONS, value: -XX:MaxRAMPercentage=50.0}
+      - lengthEqual: {path: "spec.template.spec.containers[0].env", count: 12}
       - equal:
           path: spec.template.spec.containers[0].env[10]
+          value: {name: JAVA_TOOL_OPTIONS, value: -XX:MaxRAMPercentage=50.0}
+      - equal:
+          path: spec.template.spec.containers[0].env[11]
           value: {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
 
   - it: refuses an extraEnv entry that names a variable the chart owns
@@ -468,6 +473,13 @@ tests:
       - equal: {path: "spec.template.spec.containers[0].startupProbe.failureThreshold", value: 120}
       - equal: {path: "spec.template.spec.containers[0].startupProbe.httpGet.path", value: /mid-api/version}
       - equal: {path: "spec.template.spec.containers[0].livenessProbe.periodSeconds", value: 30}
+
+  - it: refuses an accounts file whose path is not absolute
+    set:
+      config.ACCOUNTS_FILE: accounts/accounts.json
+    asserts:
+      - failedTemplate:
+          errorPattern: "config/ACCOUNTS_FILE"
 
   - it: refuses a probe path that is not absolute
     set:

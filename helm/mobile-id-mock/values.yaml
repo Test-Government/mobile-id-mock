@@ -39,6 +39,11 @@ pki:
 # The mock's other settings, under the names of its own environment variables. The schema
 # accepts these keys and no other; a variable the chart does not know goes into `extraEnv`.
 config:
+  # -- Absolute path, inside the container and without white space, of a JSON file of accounts
+  # the mock starts with; empty for none. The chart mounts no file: put the file's ConfigMap or
+  # Secret into `extraVolumes` and `extraVolumeMounts`. A path without a usable file keeps the
+  # pod from starting, and its log says why.
+  ACCOUNTS_FILE: ""
   # -- The relying party UUID the mock accepts, compared case-sensitively.
   RP_UUID: "00000000-0000-0000-0000-000000000000"
   # -- The relying party name the mock accepts, in any letter case.

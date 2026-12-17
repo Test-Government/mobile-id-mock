@@ -1,6 +1,7 @@
 package ee.testgov.mobileidmock.http;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.cfg.CoercionAction;
 import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
@@ -51,6 +52,20 @@ public final class RequestJson implements JsonMapper {
             throw new BadRequestException(MALFORMED);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * A file that is one JSON object and nothing after it, read from its bytes, so that a byte order
+     * mark in front of the text is passed over. A request body is not held to "nothing after it".
+     *
+     * @throws BadRequestException with {@link #MALFORMED} if the bytes are anything else
+     */
+    public <T> T fromJsonDocument(byte[] json, Class<T> type) {
+        try {
+            return read(mapper.readerFor(type).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).<T>readValue(json));
+        } catch (IOException e) {
+            throw new BadRequestException(MALFORMED);
         }
     }
 

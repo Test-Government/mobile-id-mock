@@ -31,4 +31,5 @@ Evidence is cited by name:
 | [0009](0009-candidates-from-main-releases-by-tag.md) | Every green commit of main is a candidate; an owner's tag releases a candidate without building it again | proposed 2026-11-27; in part replaced by 0011 |
 | [0010](0010-a-fresh-match-with-demo-gates-publishing.md) | Nothing is published without a fresh match with DEMO, and one differing run is drift | proposed 2026-11-27 |
 | [0011](0011-a-merge-to-main-is-a-release.md) | A push to main that passes is a release: a version in the registry, and nothing in git | proposed 2026-12-03 |
-| [0012](0012-accounts-added-at-run-time.md) | Accounts can be added and replaced at run time over an admin API; a reset sets the built-in ones back | proposed 2026-12-14 |
+| [0012](0012-accounts-added-at-run-time.md) | Accounts can be added and replaced at run time over an admin API; a reset sets the built-in ones back | proposed 2026-12-14; in part replaced by 0013 |
+| [0013](0013-accounts-from-a-file-at-start.md) | A mock can start with accounts from a file, and a reset goes back to them | proposed 2026-12-16 |

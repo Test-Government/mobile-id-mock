@@ -1,14 +1,24 @@
 package ee.testgov.mobileidmock
 
+import ee.testgov.mobileidmock.config.MockConfig
+import ee.testgov.mobileidmock.demo.Template
 import ee.testgov.mobileidmock.outcome.TestAccounts
 import ee.testgov.mobileidmock.pki.TestCertificateProvider
+import spock.lang.TempDir
 import spock.util.concurrent.PollingConditions
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Duration
 
 /** What the mock logs about whom: an account by its number, and no phone or identity number of any request. */
 class LoggingSpec extends MockSpec {
 
     static final String NOBODY_PHONE = "+37255500123"
     static final String NOBODY_CODE = "49001010007"
+
+    @TempDir
+    Path directory
 
     PrintStream original = System.out
     ByteArrayOutputStream captured = new ByteArrayOutputStream()
@@ -102,6 +112,51 @@ class LoggingSpec extends MockSpec {
         then:
         log() =~ /POST \/admin\/accounts\/${AdminAccountsSpec.CODE}\/\S+ -> 405/
         log() =~ /GET \/admin\/accounts\/${AdminAccountsSpec.CODE}\/\S+\/more -> 404/
+    }
+
+    def "the accounts of a file are logged by label and count, and a file that is refused by the position of its entry: no number of either"() {
+        given:
+        String phone = AdminAccountsSpec.PHONE
+        String code = AdminAccountsSpec.CODE
+        Path file = directory.resolve("accounts.json")
+        Path refused = directory.resolve("refused.json")
+        Files.writeString(file, Template.JSON.writeValueAsString([accounts: [
+                [nationalIdentityNumber: code, phoneNumber: phone, endResult: "USER_CANCELLED", givenName: "MARI"],
+                [nationalIdentityNumber: OK_CODE, phoneNumber: OK_PHONE, endResult: "TIMEOUT"]]]))
+        Files.writeString(refused, Template.JSON.writeValueAsString([accounts: [
+                [nationalIdentityNumber: code, phoneNumber: phone, endResult: "OK"],
+                [nationalIdentityNumber: code, phoneNumber: phone.substring(1), endResult: "OK"]]]))
+
+        when: "a mock starts with the file, its account is used and the accounts are reset"
+        startMock(accountsFile: file.toString())
+        def id = postJson("${BASE}/signature", sessionRequest(phone, code)).jsonPath().getString("sessionID")
+        http().get("${BASE}/signature/session/${id}")
+        http().post("/admin/accounts/reset")
+        new PollingConditions(timeout: 5).eventually { assert log().contains("POST /admin/accounts/reset -> 200") }
+
+        and: "another is asked to start with the file that has a bad entry"
+        String refusal = null
+        try {
+            Application.create(new MockConfig(0, "http://eid-test-pki:8082", "community-eidq2021e", Duration.ofSeconds(2),
+                    MockConfig.DEMO_RP_UUID, MockConfig.DEMO_RP_NAME, Duration.ZERO, Duration.ofMinutes(5), Duration.ofSeconds(5),
+                    refused.toString()), new TestCertificateProvider())
+        } catch (AccountsFile.RefusedException e) {
+            refusal = e.message
+        }
+
+        then:
+        log().contains("2 account(s) read from ACCOUNTS_FILE ${file}")
+        log().contains("account A1 EE is set and ends as USER_CANCELLED")
+        log().contains("account 01 EE is set and ends as TIMEOUT")
+        log().contains(" of account A1 EE resolved to USER_CANCELLED")
+        log().contains("1 added account(s) removed, 1 built-in account(s) set back, 2 account(s) of ACCOUNTS_FILE set again")
+        refusal == "ACCOUNTS_FILE ${refused}: entry 2: phoneNumber must contain of + and numbers(8-30)"
+
+        and:
+        [phone, code, OK_PHONE, OK_CODE].every {
+            [log(), refusal].every { text -> !text.contains(it.replace("+", "")) && !text.contains(it.substring(0, 10)) }
+        }
+        !log().contains("MARI")
     }
 
     private String log() { captured.toString("UTF-8") }
