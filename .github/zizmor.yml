@@ -1,18 +1,9 @@
-# zizmor (devbox run ci) audits the workflows. Two findings are accepted by rule.
+# zizmor (devbox run ci) audits the workflows. One finding is accepted by rule:
 #
 # The organisation's shared job is called at @main, as the organisation's caller template has
 # it: a change of that job reaches every repository at once, which is what it is for. Its own
 # actions are pinned by commit there. Everything else is pinned by commit here.
-#
-# renovate-approve.yml starts on pull_request_target, which runs with secrets for a pull request
-# and is dangerous when it checks out or runs anything of it. That file has one job, a call of
-# the organisation's workflow, which checks nothing out: it reads the pull request's author and
-# branch from the event and submits a review. The trigger is accepted for that file alone; a
-# step added there that touches the pull request's content takes this entry away first.
 rules:
-  dangerous-triggers:
-    ignore:
-      - renovate-approve.yml
   unpinned-uses:
     config:
       policies:

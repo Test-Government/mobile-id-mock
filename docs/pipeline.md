@@ -319,17 +319,18 @@ looks (the organisation's `docs/adr/0003-renovate-merges-on-green.md`).
 1. **The pull request** runs `ci` and `e2e`: the update is compiled, driven by SK's client,
    compared with DEMO's answers, built into an image, scanned, installed on kind, upgraded and
    rolled back. Both are required checks of `main`.
-2. **The approval.** `main` requires one, and an author cannot give it. The workflow
-   `renovate-approve.yml` has the organisation's App `test-government-reviewer` give it, to a
-   pull request whose author is Renovate's App and whose branch is `renovate/*`. It reads
-   nothing: the approval says who proposed the change, not that it is good.
+2. **The approval.** `main` requires one, and an author cannot give it. The organisation's
+   App `test-government-reviewer` gives it, in a job that follows Renovate in the same run of
+   the organisation's `renovate.yml`: to an open pull request whose author is Renovate's App
+   and whose branch is `renovate/*`. It reads nothing: the approval says who proposed the
+   change, not that it is good. No workflow of this repository has a part in it.
 3. **The merge.** Renovate asks GitHub for auto-merge on every pull request it opens
    (`"automerge": true`), and GitHub merges once the approval is there, both checks are green
    and the branch has `main` in it: two updates that are each green can be wrong together, so
    each is checked on top of what merged before it. After a merge the other open pull requests
    are behind. Renovate runs every hour and rebuilds them (`"rebaseWhen":
-   "behind-base-branch"`), each is approved and checked again, and the first to turn green
-   merges: updates opened together merge about an hour apart.
+   "behind-base-branch"`), each is approved again by the same run and checked again, and the
+   first to turn green merges: updates opened together merge about an hour apart.
 4. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
    release: the next patch version, as image and chart ([releasing.md](releasing.md)). A merged
    update is a published version; nothing stands between the merge and it but the checks.
@@ -417,15 +418,14 @@ All of it is the organisation's (`Test-Government/.github`), by pull request and
 
 - Renovate's App installed on this repository;
 - `ci / ci` and `e2e / ci` required, `allow_auto_merge`, and `renovate_automerge` for this
-  repository in `tofu/github`: the last brings the ruleset on `renovate/*` and the reviewer
-  App's id and key as this repository's secrets `REVIEWER_APP_ID` and
-  `REVIEWER_APP_PRIVATE_KEY`;
+  repository in `tofu/github`: the last brings the ruleset on `renovate/*`, without which the
+  approving job approves nothing here;
 - the App `test-government-reviewer` installed on this repository;
 - in its `renovate.yml`, the one command Renovate may run here: `sh scripts/devbox-cli.sh write`.
 
-Where one is missing, nothing merges unread, and nothing breaks: without the secrets the
-approving job says so and ends green, without the approval GitHub does not merge, and without
-the allowed command a devbox update is a red pull request.
+Where one is missing, nothing merges unread, and nothing breaks: without the reviewer App or
+the ruleset the approving job says so and ends green, without the approval GitHub does not
+merge, and without the allowed command a devbox update is a red pull request.
 
 **Actions.** A file under `.github/workflows/` is pushed by a person: the tokens agents work
 with cannot write there. Renovate's App can (`workflows` in the organisation's
@@ -493,8 +493,7 @@ In the order in which it will first happen:
 - In `devbox run e2e`: the mock's graceful stop in a pod.
 - The checks `ci / ci` and `e2e / ci` holding a pull request back as required checks.
 - Renovate: an approval by the reviewer App; a pull request merged by GitHub's auto-merge, and
-  the release of that merge; a rebuilt branch approved again; `scripts/devbox-cli.sh write` run
-  by Renovate; a Gradle wrapper raised with its checksum; a pull request of the lock file
+  the release of that merge; a rebuilt branch approved again; a pull request of the lock file
   maintenance; the ruleset refusing a push to `renovate/*`.
 - `demo-drift.yml`: a verdict uploaded from a run that broke; a `match` told in an open
   `sk-drift` issue; what DEMO's first answer looks like when it does not answer a GitHub
@@ -511,6 +510,12 @@ In the order in which it will first happen:
 
 What has run:
 
+- Renovate, as the organisation's App: pull requests opened and rebuilt on branches
+  `renovate/*` under the ruleset that keeps those branches its own, each with auto-merge asked
+  for; `scripts/devbox-cli.sh write` run on its branch, so that the pull request of a new
+  devbox CLI has the checksum beside the version and `ci / ci` is green on it; a Gradle
+  wrapper raised with its checksum, jar and scripts, green as well; a major update of the
+  test libraries, red, as `renovate.json` says it will be.
 - `devbox run ci` with every step named above, in a container without Docker and as the check
   `ci / ci`, and with it the stop of the mock on a signal sent to the jar.
 - `devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows: an image
