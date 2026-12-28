@@ -40,9 +40,9 @@ dependencies {
     annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.4")
 
     // Test framework: Spock (Groovy 5) + rest-assured, running on the JUnit Platform.
-    testImplementation("org.apache.groovy:groovy:5.0.7")
+    testImplementation("org.apache.groovy:groovy:6.0.2")
     testImplementation("org.spockframework:spock-core:2.4-groovy-5.0")
-    testImplementation("io.rest-assured:rest-assured:6.0.1")
+    testImplementation("io.rest-assured:rest-assured:7.0.1")
     // rest-assured pulls commons-codec 1.11 (flagged WS-2019-0379); force a patched version (test scope only).
     testImplementation("commons-codec:commons-codec:1.17.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
