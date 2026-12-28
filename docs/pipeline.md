@@ -333,6 +333,12 @@ Renovate (`renovate.json`) opens a pull request for an update a week after it wa
 | `major` | any major update | a person |
 | `sk-client` | `ee.sk.mid:mid-rest-java-client` | a person, after reading what SK changed |
 
+Some updates come together, because a merged pull request is a release and because they are
+only right as a set: the test libraries (Groovy, Spock, rest-assured, commons-codec, Bouncy
+Castle) in one pull request for minors and patches and one for majors; the patches of the
+runtime libraries in one; Javalin with its OpenAPI plugins in one; all actions in one. SK's
+client, a runtime minor, the Gradle wrapper, BuildKit and the devbox CLI each come alone.
+
 Red anywhere: the pull request stays open. Nothing is published. There is no dependency
 dashboard (`dependencyDashboard` is off in `renovate.json`): the open pull requests with the
 label `dependencies` are the list.
