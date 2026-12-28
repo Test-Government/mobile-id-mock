@@ -324,13 +324,17 @@ looks (the organisation's `docs/adr/0003-renovate-merges-on-green.md`).
    pull request whose author is Renovate's App and whose branch is `renovate/*`. It reads
    nothing: the approval says who proposed the change, not that it is good.
 3. **The merge.** Renovate asks GitHub for auto-merge on every pull request it opens
-   (`"automerge": true`), and GitHub merges once the approval is there, both checks are green
-   and the branch has `main` in it. After a merge the other open pull requests are behind;
-   Renovate rebuilds them on its next run, a night later, and each is approved and checked
-   again. So about one update merges a day.
+   (`"automerge": true`), and GitHub merges once the approval is there and both checks are
+   green. The branch need not have the newest `main` in it: the updates of one night merge one
+   after another as each turns green, and Renovate rebuilds a branch only when it conflicts
+   (`"rebaseWhen": "conflicted"`), after which it is approved and checked again. Two updates
+   that are each green and wrong together are found in the next step, on `main`.
 4. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
    release: the next patch version, as image and chart ([releasing.md](releasing.md)). A merged
    update is a published version; nothing stands between the merge and it but the checks.
+   Merges that follow each other closely do not each get a version: one run publishes at a
+   time, one waits, and a newer push takes the waiting one's place, so the last run releases
+   `main` with all of them in it.
 
 Red anywhere: the pull request stays open and nothing is published. Nothing tells anybody.
 Ten can be open at once; one that stays red keeps its place among them. There is no dependency
