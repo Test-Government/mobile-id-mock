@@ -8,7 +8,7 @@ in a cluster.
 the next version, as an image and a chart in the registry and nothing in git: no git tag, no
 GitHub release ([releasing.md](releasing.md)).
 Releases have been made, and some paths of the pipeline have never been taken: a re-run, a
-run of the DEMO check that broke, a dependency update merged by GitHub.
+run of the DEMO check that broke, a branch of Renovate's approved a second time.
 [The end of this page](#what-this-pipeline-has-not-done-even-once) lists both.
 
 ## The parts
@@ -328,9 +328,12 @@ looks (the organisation's `docs/adr/0003-renovate-merges-on-green.md`).
    (`"automerge": true`), and GitHub merges once the approval is there, both checks are green
    and the branch has `main` in it: two updates that are each green can be wrong together, so
    each is checked on top of what merged before it. After a merge the other open pull requests
-   are behind. Renovate runs every hour and rebuilds them (`"rebaseWhen":
-   "behind-base-branch"`), each is approved again by the same run and checked again, and the
-   first to turn green merges: updates opened together merge about an hour apart.
+   are behind. Renovate's next run rebuilds them (`"rebaseWhen": "behind-base-branch"`), each
+   is approved again by the same run and checked again, and the first to turn green merges:
+   one update merges per run. The run is scheduled every hour, and GitHub starts a scheduled
+   run when it has the room: this organisation's have started three and a half hours late, and
+   an hourly one has stayed away for four hours. Until a run comes, or an owner starts one by
+   hand, the others wait approved and green, and nothing tells anybody.
 4. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
    release: the next patch version, as image and chart ([releasing.md](releasing.md)). A merged
    update is a published version; nothing stands between the merge and it but the checks.
@@ -492,9 +495,12 @@ In the order in which it will first happen:
 
 - In `devbox run e2e`: the mock's graceful stop in a pod.
 - The checks `ci / ci` and `e2e / ci` holding a pull request back as required checks.
-- Renovate: an approval by the reviewer App; a pull request merged by GitHub's auto-merge, and
-  the release of that merge; a rebuilt branch approved again; a pull request of the lock file
-  maintenance; the ruleset refusing a push to `renovate/*`.
+- Renovate: a branch that was approved, rebuilt after another merge and approved again; a
+  second update merged by itself; a scheduled run of Renovate on the hour; a pull request of
+  the lock file maintenance; the ruleset refusing a push to `renovate/*`; a release that an
+  update breaks.
+- The reading after the merge: of an update that changes what the code uses. The red major
+  update rebuilt by Renovate on top of the adaptation it needed.
 - `demo-drift.yml`: a verdict uploaded from a run that broke; a `match` told in an open
   `sk-drift` issue; what DEMO's first answer looks like when it does not answer a GitHub
   runner.
@@ -516,6 +522,19 @@ What has run:
   devbox CLI has the checksum beside the version and `ci / ci` is green on it; a Gradle
   wrapper raised with its checksum, jar and scripts, green as well; a major update of the
   test libraries, red, as `renovate.json` says it will be.
+- An update from pull request to release with nobody acting: eight pull requests approved by
+  the reviewer App in the run that built their branches; the first to turn green, a new
+  BuildKit for `scripts/publish.sh`, merged by GitHub's auto-merge, and the release of that
+  merge, `v0.1.5`, was the first build with that BuildKit. It went in as a squash: one commit
+  on `main`, with the pull request's number in its subject.
+- The reading after the merge, of that update: the comment and the label `read` on its pull
+  request.
+- The reading of the red one: the major update of the test libraries needed Groovy 6 with its
+  Spock, and rest-assured 7 with the modules it no longer brings along. That went in as a pull
+  request of its own, merged by a person, and the red pull request has a comment that names
+  it and no label.
+- The wait for Renovate's run: six updates approved, green and behind `main` for more than
+  four hours, with no scheduled run in that time.
 - `devbox run ci` with every step named above, in a container without Docker and as the check
   `ci / ci`, and with it the stop of the mock on a signal sent to the jar.
 - `devbox run e2e` as the check `e2e / ci`, on a GitHub runner, with its `OK` flows: an image
