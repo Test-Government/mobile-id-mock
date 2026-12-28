@@ -71,7 +71,7 @@ chart_image=${charts#oci://}/$chart_name
 platforms="linux/amd64 linux/arm64"
 # The BuildKit that builds what is published, by version and digest: without it buildx starts
 # whatever moby/buildkit:buildx-stable-1 is on the day. Renovate raises it (renovate.json).
-buildkit=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+buildkit=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 source_url=https://github.com/Test-Government/mobile-id-mock
 out=build/publish
 
