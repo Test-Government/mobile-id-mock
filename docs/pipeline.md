@@ -333,8 +333,9 @@ Renovate (`renovate.json`) opens a pull request for an update a week after it wa
 | `major` | any major update | a person |
 | `sk-client` | `ee.sk.mid:mid-rest-java-client` | a person, after reading what SK changed |
 
-Red anywhere: the pull request stays open and the dependency dashboard (an issue Renovate keeps)
-shows it. Nothing is published.
+Red anywhere: the pull request stays open. Nothing is published. There is no dependency
+dashboard (`dependencyDashboard` is off in `renovate.json`): the open pull requests with the
+label `dependencies` are the list.
 
 A major update of something a consumer relies on is not a patch of the mock: whoever merges it
 raises the version in the files first or in the same pull request
@@ -361,11 +362,11 @@ with it.
 merge becomes a release without anything more on GitHub's side: no tag is made, so no ruleset
 has to allow one.
 
-**Known conflict.** A file under `.github/workflows/` is pushed by a person: the tokens agents
-work with cannot write there, and whether Renovate's App can is the organisation's open
-decision. `renovate.json` therefore keeps every action update out of the automerge lane. If the
-App cannot write workflows, it cannot even open those pull requests, and a person applies what
-the dependency dashboard lists. Four actions are pinned here; the organisation's shared job
+**Actions.** A file under `.github/workflows/` is pushed by a person: the tokens agents work
+with cannot write there. Renovate's App can (`workflows` in the organisation's
+`github-apps.json`), so it opens the pull request of a bumped action, and `renovate.json`
+keeps every action update out of the automerge lane: a person merges it. Four actions are
+pinned here; the organisation's shared job
 pins its own.
 
 ### Switching automerge on
