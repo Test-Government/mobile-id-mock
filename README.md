@@ -235,8 +235,9 @@ a release: name the version of a release. There is no `latest`. Nothing is signe
 
 ### What stands before a release
 
-**No release has been made.** The registry holds builds of `main` named by their commit (image
-`sha-<commit>`, chart `0.1.0-dev.…`) and no version. The rule of this mock is that nothing is
+The registry holds the versions that were released and, beside them, builds of `main` from
+before the first release, named by their commit (image `sha-<commit>`, chart `0.1.0-dev.…`):
+those are no releases. The rule of this mock is that nothing is
 published unless API, signing and certificates are shown to match SK's DEMO, and a push to
 `main` is held to all three before it publishes. What a push to `main` needs to become a
 release:
@@ -254,8 +255,8 @@ release:
    issuer, the CA that `PKI_CA` names, and a Mobile-ID leaf profile. With a build that lacks
    them the `e2e` check fails at the first `OK` flow, on the pull request and on `main`.
 3. The scheduled DEMO check has a `match` for the fixtures of the commit, reached by the probe
-   of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check has
-   run once, started by hand, and left a `match`.
+   of the commit, that is at most 8 days old, and no `sk-drift` issue is open. The check runs
+   once a week, and a person starts it after a change of the fixtures or of the probe.
 4. `ci / ci` and `e2e / ci` are required checks of `main`: set in the organisation's tofu
    (`Test-Government/.github`) once each has reported, not by a click. They are not required
    today.
@@ -731,21 +732,19 @@ without a verdict ends like one that matched.
 - **`ACCOUNTS_FILE` has not run in a container.** The build reads files in its own JVM and
   starts the jar once with a file it refuses. No image was started with a mounted file, and
   `scripts/e2e.sh` installs the chart without one.
-- **No release**: [What stands before a release](#what-stands-before-a-release). `devbox run ci`
-  lints the `Dockerfile` and renders the chart; it builds no image and has no cluster.
-- **No release has run.** Of everything in [`docs/pipeline.md`](docs/pipeline.md) the two
-  checks have run, `devbox run ci` and `devbox run e2e`, on pull requests and on `main`; the
-  DEMO check once, started by hand; and the publishing job as far as the tag on the image's
-  digest. The choice of a version, a chart that names its commit, a digest tagged `vx.y.z`
-  and any Renovate run have not. The list is at the end of that page.
+- **The gate builds no image**: `devbox run ci` lints the `Dockerfile` and renders the chart; it
+  builds no image and has no cluster. `devbox run e2e` and a release do
+  ([What stands before a release](#what-stands-before-a-release)).
+- **Not every path of the pipeline has run.** Releases have been made, and the DEMO check has
+  run on its schedule and has found a drift. No Renovate run, no re-run of a publishing job,
+  no run of the check that broke and no refusal of the gate for a verdict that was too old
+  has happened. The list is at the end of [`docs/pipeline.md`](docs/pipeline.md).
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
-- **The DEMO check has run once, and not on its schedule.** A run started by hand called DEMO
-  from a GitHub runner, DEMO answered, and the verdict was `match`. No scheduled run has been
-  made, no run has ended in another verdict, and no `sk-drift` issue has been opened: those
-  paths are tested against made-up verdicts only. One differing run counts as drift: nothing
-  but the person who reads the issue tells a change of DEMO from one odd answer of a shared
-  service.
+- **One differing run of the DEMO check counts as drift**: nothing but the person who reads
+  the issue tells a change of DEMO from one odd answer of a shared service. A run that broke
+  and a DEMO that does not answer are tested against made-up verdicts only: neither has
+  happened.
 - **On kind only.** `scripts/e2e.sh` builds the image and
   installs the chart on a kind cluster, where the image starts under the chart's security
   settings. Its `OK` flows and its checks of the certificate are part of every run, with the

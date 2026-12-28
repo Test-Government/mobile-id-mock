@@ -7,9 +7,8 @@ in a cluster.
 **A merge to `main` is a release**: a push to `main` that passes everything is published under
 the next version, as an image and a chart in the registry and nothing in git: no git tag, no
 GitHub release ([releasing.md](releasing.md)).
-**No release has been made.** The steps up to a tag on the image's digest have run on pushes
-to `main`; the choice of the version, a chart that names its commit and a digest tagged
-`vx.y.z` have not.
+Releases have been made, and some paths of the pipeline have never been taken: a re-run, a
+run of the DEMO check that broke, a Renovate run.
 [The end of this page](#what-this-pipeline-has-not-done-even-once) lists both.
 
 ## The parts
@@ -334,8 +333,15 @@ Renovate (`renovate.json`) opens a pull request for an update a week after it wa
 | `major` | any major update | a person |
 | `sk-client` | `ee.sk.mid:mid-rest-java-client` | a person, after reading what SK changed |
 
-Red anywhere: the pull request stays open and the dependency dashboard (an issue Renovate keeps)
-shows it. Nothing is published.
+Some updates come together, because a merged pull request is a release and because they are
+only right as a set: the test libraries (Groovy, Spock, rest-assured, commons-codec, Bouncy
+Castle) in one pull request for minors and patches and one for majors; the patches of the
+runtime libraries in one; Javalin with its OpenAPI plugins in one; all actions in one. SK's
+client, a runtime minor, the Gradle wrapper, BuildKit and the devbox CLI each come alone.
+
+Red anywhere: the pull request stays open. Nothing is published. There is no dependency
+dashboard (`dependencyDashboard` is off in `renovate.json`): the open pull requests with the
+label `dependencies` are the list.
 
 A major update of something a consumer relies on is not a patch of the mock: whoever merges it
 raises the version in the files first or in the same pull request
@@ -362,11 +368,11 @@ with it.
 merge becomes a release without anything more on GitHub's side: no tag is made, so no ruleset
 has to allow one.
 
-**Known conflict.** A file under `.github/workflows/` is pushed by a person: the tokens agents
-work with cannot write there, and whether Renovate's App can is the organisation's open
-decision. `renovate.json` therefore keeps every action update out of the automerge lane. If the
-App cannot write workflows, it cannot even open those pull requests, and a person applies what
-the dependency dashboard lists. Four actions are pinned here; the organisation's shared job
+**Actions.** A file under `.github/workflows/` is pushed by a person: the tokens agents work
+with cannot write there. Renovate's App can (`workflows` in the organisation's
+`github-apps.json`), so it opens the pull request of a bumped action, and `renovate.json`
+keeps every action update out of the automerge lane: a person merges it. Four actions are
+pinned here; the organisation's shared job
 pins its own.
 
 ### Switching automerge on
@@ -431,7 +437,7 @@ and nothing is published without it: while the switch is 0, `release` ends green
 published nothing. The switch is one line in one file, changed by a pull request whose own
 `e2e` run then has to pass.
 
-No release has been made so far. The README lists what a push to `main` needs to become one
+The README lists what a push to `main` needs to become a release
 ("What stands before a release"): the test PKI pinned for `e2e` with the Mobile-ID issuer, a
 `match` of the DEMO check that is fresh and about the commit's fixtures and probe, and both
 packages public.
@@ -462,18 +468,15 @@ In the order in which it will first happen:
 - In `devbox run e2e`: the mock's graceful stop in a pod.
 - The checks `ci / ci` and `e2e / ci` being required: not yet set.
 - Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
-- `demo-drift.yml`: a scheduled run; a verdict other than `match`; a verdict uploaded from a run that broke;
-  the `sk-drift` issue opened, commented, the label created; what DEMO's first answer looks
-  like when it does not answer a GitHub runner.
-- `scripts/drift-gate.sh`: a refusal for any reason but "no run has left a verdict".
-- A release, every step that is its own: the tags of the two packages listed (`crane ls`),
-  and what ghcr.io answers for a package that does not exist yet; a number chosen above what
-  a failed run left; a chart `x.y.z` whose default tag does not exist yet, installed on kind
-  by its digest; that chart pushed with an annotation, and `helm show chart` of it from the
-  registry naming the commit; `crane config` of a published image showing the label of the
-  commit; the tag `vx.y.z` on the digest; the summary with its table, as GitHub renders it;
-  the job with a token that only reads the repository; a second run waiting behind the
-  first, a waiting run superseded, and a re-run joining the group.
+- `demo-drift.yml`: a verdict uploaded from a run that broke; a `match` told in an open
+  `sk-drift` issue; what DEMO's first answer looks like when it does not answer a GitHub
+  runner.
+- `scripts/drift-gate.sh`: a refusal for any reason but "no run has left a verdict" and a
+  newest verdict of `drift`: not for a verdict that is too old, for other fixtures or another
+  probe, or for an open issue beside a `match`.
+- In a release: what ghcr.io answers for a package that does not exist yet; a number chosen
+  above what a failed run left; a second run waiting behind the first, a waiting run
+  superseded, and a re-run joining the group.
 - The organisation's ruleset refusing a tag pushed by an account that is no owner.
 - `publish.yml`: a second attempt publishing nothing; the check without a login for a package
   that came out private.
@@ -504,7 +507,19 @@ What has run:
   pulling the digest with the job's login; that chart pushed as an OCI artifact, and one push
   that ghcr.io failed, which ended that run; image and chart fetched without a login;
   `crane tag` on the digest.
-- `demo-drift.yml`, once, started by hand on `main`: devbox installed by version and checksum
+- A release, as `v0.1.0` and `v0.1.1`: the gate passing on a fresh `match`; the tags of the
+  two packages listed and the number chosen as one above the highest; the two-platform digest
+  scanned on each platform; chart `x.y.z` packaged with that digest and the commit, installed
+  on kind by the digest, pushed, and fetched without a login; the tag `vx.y.z` put on the
+  digest last. Of what was published, `crane config` of the image shows the label of the
+  commit and `helm show chart` of the chart its annotation.
+- The gate refusing for a newest verdict of `drift`, on three pushes to `main`: each run ended
+  green with "Nothing was published", and the first push after the next `match` released
+  `main` as it was then, those three included.
+- `demo-drift.yml` on its schedule: a `match`; a `drift` in one case, and with it the issue
+  opened with the label `sk-drift`; the next week's run, a `drift` again, commenting on that
+  issue.
+- `demo-drift.yml` started by hand on `main`: devbox installed by version and checksum
   in both jobs, DEMO answering a GitHub runner (10 cases, 14 requests), the verdict `match`
   uploaded as the artifact `demo-verdict` and downloaded by the second job, where
   `scripts/drift-issue.sh` found nothing to tell.
