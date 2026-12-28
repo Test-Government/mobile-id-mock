@@ -29,14 +29,13 @@ That is the half that needs Docker: `scripts/e2e.sh` builds the image and instal
 a kind cluster of its own, after scanning the image (`scripts/image-scan.sh`). An agent session
 without Docker cannot run it; say so, do not claim it.
 
-Both report on a pull request (`ci / ci`, `e2e / ci`) and are meant to be required checks.
-Neither is required today: that is made so in the organisation's tofu, after each has reported
-once. On `main` publishing waits for both, and **a merge to `main` is a release**: the push
+Both report on a pull request (`ci / ci`, `e2e / ci`) and are the required checks of `main`,
+by the organisation's tofu. On `main` publishing waits for both, and **a merge to `main` is a release**: the push
 that passes is published under the next version, as an image and a chart in the registry and
 nothing in git (`docs/releasing.md`). So a pull request is what a consumer gets, under its
 title. `docs/pipeline.md` has the whole pipeline; read it before changing a script it names.
 Releases have run, and the last section of that page says which steps have and which never
-did: a claim that a Renovate run, a re-run that publishes nothing or any other step it lists
+did: a claim that an update merged by itself, a re-run that publishes nothing or any other step it lists
 as never done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
@@ -95,7 +94,11 @@ make a build pass.
   their own. Nothing of the kind is committed.
 - **Files say what is true now.** History goes in the commit message. `README.md` changes in the
   same commit as the behaviour it describes.
-- A person pushes changes under `.github/workflows/` and merges. Nobody tags, the workflow
+- A person pushes changes under `.github/workflows/` and merges. Renovate's pull requests
+  are the exception: GitHub merges them once both checks are green, unread, and each is a
+  release (`docs/pipeline.md`, "A dependency update from pull request to release"). Never push
+  to a branch `renovate/*`: an update that needs adapting gets a pull request of its own.
+  Nobody tags, the workflow
   included: a release is an image tag and a chart version in the registry, and the repository
   has no tag for it. Creating a tag is an organisation owner's, and no release needs one.
 - **An action is pinned by the commit of a release tag**, with the tag as a comment. Look the
@@ -138,7 +141,7 @@ file here, cite it (`refs/README.md` says how). The build does not need it.
 | A step of a workflow | a script under `scripts/`, called in one line; the workflow file holds triggers, permissions and pinned actions |
 | How the pipeline works, what it proves, what it has never done | `docs/pipeline.md` |
 | Versions, what is published under which name, how the minor or major version is raised | `docs/releasing.md` |
-| A dependency update's lane | `renovate.json` |
+| How a dependency is updated, and what keeps one from merging by itself | `renovate.json` |
 | How the mock is deployed on Kubernetes | `helm/mobile-id-mock/`, its README and `CRITERIA.md` |
 | A decision that would otherwise be argued again | `docs/adr/`, one file each (its `README.md` has the format) |
 | Anything private or about a project that uses the mock | not in this repository |

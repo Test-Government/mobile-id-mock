@@ -8,7 +8,7 @@ in a cluster.
 the next version, as an image and a chart in the registry and nothing in git: no git tag, no
 GitHub release ([releasing.md](releasing.md)).
 Releases have been made, and some paths of the pipeline have never been taken: a re-run, a
-run of the DEMO check that broke, a Renovate run.
+run of the DEMO check that broke, a dependency update merged by GitHub.
 [The end of this page](#what-this-pipeline-has-not-done-even-once) lists both.
 
 ## The parts
@@ -22,11 +22,9 @@ run of the DEMO check that broke, a Renovate run.
 A workflow step is one line that calls a script. The scripts run on a laptop with the tools of
 `devbox.json`, as far as the laptop has what they need.
 
-`ci / ci` and `e2e / ci` are meant to be required checks of `main`. **Neither is required
-today**: a check can be made required only after it has reported once, and it is made so in the
-organisation's tofu (`Test-Government/.github`, `tofu/github/variables.tf`, `required_checks`
-of this repository), not by a click. Until then a pull request can be merged with a red check,
-and what holds is the person who merges.
+`ci / ci` and `e2e / ci` are the required checks of `main`, by the organisation's tofu
+(`Test-Government/.github`, `tofu/github/variables.tf`, `required_checks` of this repository),
+not by a click. An owner can still merge past them: that is the owners' bypass.
 
 Every workflow that publishes or calls DEMO runs only in `Test-Government/mobile-id-mock`: a
 fork has the same files, and there the jobs are skipped and the scripts refuse.
@@ -313,25 +311,39 @@ is against a mistake and against a pull request from a fork, not against such an
 ## A dependency update from pull request to release
 
 Renovate (`renovate.json`) opens a pull request for an update a week after it was released
-(security updates at once; SK's client at once).
+(security updates at once; SK's client at once). **Nobody reads it before it merges**, and
+every update is treated so, majors included: the mock is meant to keep itself up to date
+without anybody being there, and an update that waits for a reader waits for as long as nobody
+looks (the organisation's `docs/adr/0003-renovate-merges-on-green.md`).
 
 1. **The pull request** runs `ci` and `e2e`: the update is compiled, driven by SK's client,
    compared with DEMO's answers, built into an image, scanned, installed on kind, upgraded and
-   rolled back.
-2. **Merge.** A person merges, in every lane: automerge is off. The label `automerge-lane`
-   marks the pull requests GitHub is meant to merge by itself once
-   [that is switched on](#switching-automerge-on).
-3. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
-   release: the next patch version, as image and chart
-   ([releasing.md](releasing.md)). A merged update is a published version; nothing stands
-   between the merge and it but the checks.
+   rolled back. Both are required checks of `main`.
+2. **The approval.** `main` requires one, and an author cannot give it. The workflow
+   `renovate-approve.yml` has the organisation's App `test-government-reviewer` give it, to a
+   pull request whose author is Renovate's App and whose branch is `renovate/*`. It reads
+   nothing: the approval says who proposed the change, not that it is good.
+3. **The merge.** Renovate asks GitHub for auto-merge on every pull request it opens
+   (`"automerge": true`), and GitHub merges once the approval is there, both checks are green
+   and the branch has `main` in it: two updates that are each green can be wrong together, so
+   each is checked on top of what merged before it. After a merge the other open pull requests
+   are behind. Renovate runs every hour and rebuilds them (`"rebaseWhen":
+   "behind-base-branch"`), each is approved and checked again, and the first to turn green
+   merges: updates opened together merge about an hour apart.
+4. **The push to `main`** runs `publish.yml`: `ci`, `e2e`, the DEMO gate, and the update is a
+   release: the next patch version, as image and chart ([releasing.md](releasing.md)). A merged
+   update is a published version; nothing stands between the merge and it but the checks.
+   Should a merge arrive while the release of the one before is still running, it waits, and a
+   third takes the waiting one's place: the last run releases `main` with all of them in it.
 
-| Lane | What | Who merges |
-|---|---|---|
-| `automerge-lane` (a label) | a new digest of a pinned base image; patch updates of libraries, of the Gradle wrapper and of the Dockerfile's base images; minors of test libraries, Gradle plugins and the Gradle wrapper | a person today; GitHub on green once automerge is on |
-| review | minors of runtime libraries and base images; actions; lock file maintenance (`devbox.lock`); the test PKI; the devbox CLI of the workflows; the BuildKit image of `scripts/publish.sh`, a new digest included | a person |
-| `major` | any major update | a person |
-| `sk-client` | `ee.sk.mid:mid-rest-java-client` | a person, after reading what SK changed |
+Red anywhere: the pull request stays open and nothing is published. Nothing tells anybody.
+Ten can be open at once; one that stays red keeps its place among them. There is no dependency
+dashboard (`dependencyDashboard` is off in `renovate.json`): the open pull requests with the
+label `dependencies` are the list.
+
+A branch `renovate/*` is Renovate's alone. A ruleset of the organisation lets only its App
+and an owner push there: the approval is given to whatever such a branch holds, so nothing
+else may be able to put a commit on one.
 
 Some updates come together, because a merged pull request is a release and because they are
 only right as a set: the test libraries (Groovy, Spock, rest-assured, commons-codec, Bouncy
@@ -339,85 +351,99 @@ Castle) in one pull request for minors and patches and one for majors; the patch
 runtime libraries in one; Javalin with its OpenAPI plugins in one; all actions in one. SK's
 client, a runtime minor, the Gradle wrapper, BuildKit and the devbox CLI each come alone.
 
-Red anywhere: the pull request stays open. Nothing is published. There is no dependency
-dashboard (`dependencyDashboard` is off in `renovate.json`): the open pull requests with the
-label `dependencies` are the list.
+To keep an update from merging by itself, a rule in `renovate.json` sets `"automerge": false`
+for it and says why in its description (`devbox run ci` fails for one that does not say); to
+keep it from being proposed at all, the rule holds the version back (`allowedVersions`) or
+switches the update off. Closing the pull request does neither: the next version opens another.
 
-A major update of something a consumer relies on is not a patch of the mock: whoever merges it
-raises the version in the files first or in the same pull request
-([releasing.md](releasing.md#raising-the-minor-or-the-major-version)). Renovate does not.
+### What the checks of a pull request do not try
 
-Two things Renovate does not touch. The organisation's shared job is called at `@main` and is
-not pinned, by the organisation's decision: a rule in `renovate.json` keeps the pinning preset
-from proposing a commit for it. The node image of the `e2e` cluster is not managed: it belongs
-to the kind release in `devbox.lock`, so whoever raises kind takes the image that kind's
-release notes name, and `devbox run ci` fails until `e2e/kind-cluster.yaml` says the same
-version.
+An update that merges green and is wrong all the same shows on `main`, in the run that would
+have published it. Three kinds are known:
 
-Two things it proposes only half of, or that no check of the pull request tries. The devbox
-CLI that the publishing job and the two jobs of the DEMO check install is named in the
-workflows by version and by the SHA-256 of its binary (`devbox-version`, `sha256-checksum`): Renovate raises the
-version, and a person replaces the checksum in the same pull request, in both workflows (the
-binary is the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release). Until
-then those jobs fail when they install, and publish nothing. The BuildKit image of
-`scripts/publish.sh` is raised by version and digest; it builds only in `release`, so its
-pull request is green without having built anything with it, and its merge is the first build
-with it.
+- **Actions of `publish.yml` and `demo-drift.yml`.** Those workflows do not run for a pull
+  request. A bumped action there runs first in the release of its own merge, or in the next
+  scheduled DEMO check.
+- **The BuildKit image of `scripts/publish.sh`**, raised by version and digest. It builds only
+  in `release`; the merge is the first build with it.
+- **A base image or a library whose fault the tests do not reach.** The scan and the `OK`
+  flows are what there is.
 
-**What has to exist first**: Renovate's App installed on this repository, by an owner. The
-merge becomes a release without anything more on GitHub's side: no tag is made, so no ruleset
-has to allow one.
+A release that fails publishes nothing, and a re-run publishes nothing by rule: `main` stays
+unreleased until the next push that passes. The fix is a pull request (a revert, or the
+adaptation), which is a person's or an agent's to open.
+
+The devbox CLI of those workflows used to be a fourth kind and is not: it is named by version
+and by the SHA-256 of its binary (`devbox-version`, `sha256-checksum`), Renovate raises the
+version and then runs `scripts/devbox-cli.sh write`, which downloads that version's archive
+and writes the checksum beside every version, and `devbox run ci` runs the same script as a
+check. A pull request with a version and another version's checksum is red.
+
+### What Renovate does not propose
+
+- The organisation's shared job is called at `@main` and is not pinned, by the organisation's
+  decision: a rule in `renovate.json` keeps the pinning preset from proposing a commit for it.
+- The node image of the `e2e` cluster belongs to the kind release in `devbox.lock`: whoever
+  raises kind takes the image that kind's release notes name, and `devbox run ci` fails until
+  `e2e/kind-cluster.yaml` says the same version.
+- A newer test PKI: its tags are `sha-<commit>`, which no tool can order.
+- A newer line of the JDK image than the one the `Dockerfile` names.
+
+### After the merge
+
+What a reader would have done before the merge is done afterwards, by the lab's `/maintain`
+pass over this repository (`test-government-lab`, `.claude/skills/maintain/SKILL.md`). It
+lists the merged pull requests of Renovate's that do not carry the label `read`, and for each
+reads what the update's own release notes say changed. Then it writes on the pull request what
+the reading came to, as a comment, and puts the label: which updates have been read is on
+GitHub, the same for everybody who runs a pass, and a pull request without the label is one
+nobody has read. The other labels sort them: `major`, `sk-client`, `security`, `test-pki`.
+What it looks for:
+
+- a change of behaviour that a consumer of the mock meets: then the minor or the major version
+  is raised now, in a pull request of its own
+  ([releasing.md](releasing.md#raising-the-minor-or-the-major-version)). A major update of a
+  dependency was published as a patch of the mock, and this is where that is put right;
+- a deprecation or a migration the update asks for and the code has not made;
+- a new SK client: what SK changed in the service, and whether the fixtures still say it;
+- a release that failed on `main` because of an update, and a pull request that has stayed red.
+
+Nothing runs that pass on a schedule. Until someone starts it, an update is published unread.
+
+### What has to exist on GitHub's side
+
+All of it is the organisation's (`Test-Government/.github`), by pull request and an owner's
+`tofu apply`, never by clicks:
+
+- Renovate's App installed on this repository;
+- `ci / ci` and `e2e / ci` required, `allow_auto_merge`, and `renovate_automerge` for this
+  repository in `tofu/github`: the last brings the ruleset on `renovate/*` and the reviewer
+  App's id and key as this repository's secrets `REVIEWER_APP_ID` and
+  `REVIEWER_APP_PRIVATE_KEY`;
+- the App `test-government-reviewer` installed on this repository;
+- in its `renovate.yml`, the one command Renovate may run here: `sh scripts/devbox-cli.sh write`.
+
+Where one is missing, nothing merges unread, and nothing breaks: without the secrets the
+approving job says so and ends green, without the approval GitHub does not merge, and without
+the allowed command a devbox update is a red pull request.
 
 **Actions.** A file under `.github/workflows/` is pushed by a person: the tokens agents work
 with cannot write there. Renovate's App can (`workflows` in the organisation's
-`github-apps.json`), so it opens the pull request of a bumped action, and `renovate.json`
-keeps every action update out of the automerge lane: a person merges it. Four actions are
-pinned here; the organisation's shared job
-pins its own.
-
-### Switching automerge on
-
-Automerge is off: no rule in `renovate.json` sets `automerge`, and `devbox run ci` fails if one
-does. A merge is a release, so switching it on means that an update of the automerge lane
-that turns green becomes a published version without a person; that is what is decided with it. With GitHub's auto-merge and no required check, a pull request merges the moment it is
-opened, tested or not; so the order matters.
-
-First, in the organisation's repository `Test-Government/.github`, by pull request and an
-owner's `tofu apply`, not by clicks (a setting changed in the UI is reverted by the next apply):
-
-1. `ci / ci` and `e2e / ci` have each reported on a pull request of this repository. Then, in
-   `tofu/github/variables.tf`, this repository's entry becomes
-   `mobile-id-mock = { required_approvals = 1, required_checks = ["ci / ci", "e2e / ci"] }`. A check that is required
-   before it has ever reported leaves every pull request unmergeable.
-2. The repository allows auto-merge: `allow_auto_merge = true` on this repository in the same
-   tofu. The repository's resource does not set it today.
-3. One approving review is required (`required_approvals = 1`): a merge here is a release, and
-   nobody lands their own pull request. A pull request of the automerge lane therefore merges by
-   itself only after an approval that is not Renovate's own: a person's, or that of a reviewer
-   identity the organisation would first have to add.
-4. `CONTRIBUTING.md` there says that changes are merged by an organisation owner. It gets the
-   sentence that GitHub merges Renovate's pull requests of the automerge lane once the required
-   checks are green.
-
-Then, in one pull request here:
-
-1. `renovate.json`: `"automerge": true` in each rule that carries the label `automerge-lane`,
-   and nowhere else. Nothing more is needed: Renovate's defaults are GitHub's own auto-merge
-   (`platformAutomerge`) on the pull request (`automergeType: pr`), which waits for the
-   required checks.
-2. `scripts/ci.sh`: the `jq` line that refuses `automerge: true` is replaced by one that allows
-   it only together with that label.
-3. This page and the table above say who merges.
+`github-apps.json`), so it opens the pull request of a bumped action, and that pull request
+merges as the others do. Four actions are pinned here; the organisation's shared jobs pin
+their own.
 
 ## What stays manual, and why
 
 | What | Why |
 |---|---|
-| Merging | automerge is off; and once it is on, a person still reads a runtime minor, a major, SK's client |
+| Merging a pull request that is not Renovate's | a merge is a release, and `main` requires an approval the author cannot give. Renovate's merge by themselves ([above](#a-dependency-update-from-pull-request-to-release)) |
+| Reading a dependency update | nobody does before the merge; the lab's `/maintain` pass does afterwards, when someone starts it ([above](#after-the-merge)) |
+| Taking up a pull request of Renovate's that stays red, or a release that an update broke | nothing reminds anybody; the same pass finds them |
 | Raising the minor or the major version: `x.y.0-SNAPSHOT` in `build.gradle.kts` and `Chart.yaml` | the workflow counts patches; what a change promises a consumer is a judgement ([releasing.md](releasing.md#raising-the-minor-or-the-major-version)) |
 | Pushing anything under `.github/workflows/` | whoever can write a workflow can ask for a token that publishes |
-| Required checks, auto-merge | the organisation's tofu, applied by an owner ([above](#switching-automerge-on)) |
-| Installing Renovate's App | an owner's |
+| Required checks, auto-merge, the reviewer's secrets, the ruleset on `renovate/*` | the organisation's tofu, applied by an owner ([above](#what-has-to-exist-on-githubs-side)) |
+| Installing Renovate's App and the reviewer App | an owner's |
 | Making the two packages public after the first push | a new package on ghcr.io may come out private. `release` fails with a message that names it: for the image before a chart is pushed, for the chart after its push and before any tag. An owner makes the package public (its settings), and the next push releases: under the same number after the image, under the next after the chart. Two packages that both come out private are two failed runs |
 | Reading an `sk-drift` issue, the harvest, closing the issue | whether DEMO changed is a judgement |
 | Starting the DEMO check by hand | after a harvest or a change of the probe, a person decides to ask DEMO |
@@ -426,7 +452,6 @@ Then, in one pull request here:
 | Finding the commit of a version, and what changed since another | no tag and no release notes say it: the image's label and the chart's annotation name the commit, and the history between two commits is the change ([releasing.md](releasing.md#from-a-version-to-its-commit)) |
 | Raising the test PKI (the chart version in `scripts/e2e.sh`, the image in `docker-compose.yml`) | the two change together, and the image's tags cannot be ordered by a tool |
 | Raising kind and its node image | the two change together, by a person, in one pull request |
-| The checksum beside a new devbox version in the workflows | Renovate can look up a version, not the checksum of a binary inside a release's archive |
 
 ## What stands before a release
 
@@ -466,8 +491,11 @@ None of the following has happened, and each first time may fail for a reason no
 In the order in which it will first happen:
 
 - In `devbox run e2e`: the mock's graceful stop in a pod.
-- The checks `ci / ci` and `e2e / ci` being required: not yet set.
-- Renovate: any run, any pull request; that the shared job stays unpinned; later, any automerge.
+- The checks `ci / ci` and `e2e / ci` holding a pull request back as required checks.
+- Renovate: an approval by the reviewer App; a pull request merged by GitHub's auto-merge, and
+  the release of that merge; a rebuilt branch approved again; `scripts/devbox-cli.sh write` run
+  by Renovate; a Gradle wrapper raised with its checksum; a pull request of the lock file
+  maintenance; the ruleset refusing a push to `renovate/*`.
 - `demo-drift.yml`: a verdict uploaded from a run that broke; a `match` told in an open
   `sk-drift` issue; what DEMO's first answer looks like when it does not answer a GitHub
   runner.
