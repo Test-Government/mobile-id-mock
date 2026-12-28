@@ -2,8 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Dependency updates of mobile-id-mock. docs/pipeline.md, 'A dependency update from pull request to release', says how an update travels and what has to exist on GitHub first.",
-    "Every update is a pull request that runs ci and e2e. A lane is a label: 'automerge-lane' marks what GitHub is meant to merge by itself once both checks are green, everything else a person merges. A merge to main is a release (docs/releasing.md): a merged update is the next published version.",
-    "Automerge is OFF: no rule sets it, so a person merges in both lanes today. docs/pipeline.md, 'Switching automerge on', says what has to be true first and what to change here.",
+    "Every update is a pull request that runs ci and e2e, and GitHub merges it by itself once both are green: automerge is ON for everything, majors included, and nobody reads an update before it merges. A merge to main is a release (docs/releasing.md): a merged update is the next published version. What is read, and when, is in docs/pipeline.md, 'After the merge'.",
+    "A rule that keeps an update from merging by itself sets 'automerge': false and says why in its description; devbox run ci fails for one that does not say. Labels sort the merged pull requests for whoever reads them afterwards ('major', 'sk-client', 'test-pki', 'security'); they decide nothing.",
     "No dependency dashboard: the open pull requests are the list of what is proposed, and Renovate keeps no issue here.",
     "Rules further down win over rules further up."
   ],
@@ -16,10 +16,10 @@
   "timezone": "Europe/Tallinn",
   "minimumReleaseAge": "7 days",
   "separateMinorPatch": true,
-  "automerge": false,
+  "automerge": true,
   "rebaseWhen": "behind-base-branch",
   "prHourlyLimit": 4,
-  "prConcurrentLimit": 4,
+  "prConcurrentLimit": 10,
   "semanticCommits": "enabled",
   "semanticCommitType": "build",
   "semanticCommitScope": null,
@@ -49,38 +49,9 @@
   ],
   "packageRules": [
     {
-      "description": "Automerge lane: a new digest of a pinned tag, and the first pinning of a reference.",
-      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
-      "labels": ["dependencies", "automerge-lane"]
-    },
-    {
-      "description": "Automerge lane: patch updates of libraries, of the Gradle wrapper and of the base images in the Dockerfile.",
-      "matchManagers": ["gradle", "gradle-wrapper", "dockerfile"],
-      "matchUpdateTypes": ["patch"],
-      "labels": ["dependencies", "automerge-lane"]
-    },
-    {
-      "description": "Automerge lane: minor updates of what only builds and tests: the test libraries by name (the Gradle manager does not tell a test dependency from a runtime one), Gradle plugins, the Gradle wrapper.",
-      "matchPackageNames": [
-        "org.spockframework:spock-core",
-        "org.apache.groovy:groovy",
-        "io.rest-assured:rest-assured",
-        "commons-codec:commons-codec",
-        "org.bouncycastle:bcpkix-jdk18on"
-      ],
-      "matchUpdateTypes": ["minor", "patch"],
-      "labels": ["dependencies", "automerge-lane"]
-    },
-    {
-      "matchManagers": ["gradle"],
-      "matchDepTypes": ["plugin"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "labels": ["dependencies", "automerge-lane"]
-    },
-    {
-      "matchManagers": ["gradle-wrapper"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "labels": ["dependencies", "automerge-lane"]
+      "description": "Every title and commit starts with 'build:'. The preset config:recommended names 'fix:' and 'chore:' in rules of its own, which win over the option above; this rule, coming after them, wins over those.",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "build"
     },
     {
       "description": "One pull request for the test libraries, minors and patches together, and one for their majors: Groovy, Spock and rest-assured (which brings a Groovy of its own) only work as a set, and the tests of that pull request are what shows the set works.",
@@ -110,12 +81,12 @@
       "allowedVersions": "/-groovy-5\\.0$/"
     },
     {
-      "description": "Off: version updates of the tools in devbox.json. Each is asked for as @latest and devbox.lock holds the version in use; the lock file maintenance pull request raises them, in the review lane. Without this rule a pull request per tool would replace 'latest' with a version number.",
+      "description": "Off: version updates of the tools in devbox.json. Each is asked for as @latest and devbox.lock holds the version in use; the lock file maintenance pull request raises them. Without this rule a pull request per tool would replace 'latest' with a version number.",
       "matchManagers": ["devbox"],
       "enabled": false
     },
     {
-      "description": "Review lane: Javalin and its OpenAPI plugins move together; a minor of a runtime library or of a base image is merged by a person (no rule above matches it).",
+      "description": "Javalin and its OpenAPI plugins move together.",
       "matchPackageNames": [
         "io.javalin:javalin",
         "io.javalin.community.openapi:javalin-openapi-plugin",
@@ -125,10 +96,9 @@
       "groupName": "javalin"
     },
     {
-      "description": "Review lane: actions, in one pull request. A file under .github/workflows is pushed by a person, so nothing there is in the automerge lane, a digest included.",
+      "description": "Actions, in one pull request. The actions of publish.yml and demo-drift.yml run on main and on a schedule only: no check of the pull request runs them, and the first run after the merge is the first with them.",
       "matchManagers": ["github-actions"],
       "groupName": "actions",
-      "labels": ["dependencies"],
       "semanticCommitType": "ci"
     },
     {
@@ -138,36 +108,33 @@
       "pinDigests": false
     },
     {
-      "description": "Review lane: the test PKI. Its tags are sha-<commit>, which no tool can order, so it is raised by hand; should a tag ever get another digest, a person looks.",
+      "description": "The test PKI. Its tags are sha-<commit>, which no tool can order, so a newer one is never proposed and it is raised by hand; a new digest of the tag in use would be.",
       "matchPackageNames": ["ghcr.io/test-government/ee-eid-test-pki"],
-      "labels": ["dependencies"],
       "addLabels": ["test-pki"]
     },
     {
-      "description": "Review lane: the devbox CLI of the workflows' own jobs. The pull request changes devbox-version only, in files a person pushes, and the jobs fail until the checksum is changed with it.",
+      "description": "The devbox CLI of the workflows' own jobs. Renovate raises devbox-version and then runs scripts/devbox-cli.sh, which writes that version's sha256-checksum beside it in every workflow; the organisation's renovate.yml allows that one command. Should the command not have run, the pull request has the version alone and devbox run ci, which runs the same script as a check, fails.",
       "matchDatasources": ["github-releases"],
       "matchPackageNames": ["jetify-com/devbox"],
-      "labels": ["dependencies"],
       "semanticCommitType": "ci",
-      "prBodyNotes": [
-        "`sha256-checksum` beside every `devbox-version` has to change in this pull request, by hand, in each workflow: it is the SHA-256 of the file `devbox` in `devbox_<version>_linux_amd64.tar.gz` of the release. `devbox run ci` holds the workflows to one version and one checksum; only a job that installs devbox shows whether the checksum is that version's."
-      ]
+      "postUpgradeTasks": {
+        "commands": ["sh scripts/devbox-cli.sh write"],
+        "fileFilters": [".github/workflows/*.yml"],
+        "executionMode": "branch"
+      }
     },
     {
-      "description": "Review lane: BuildKit, a new digest of its tag included. No check of a pull request builds with it: only the publishing job does.",
-      "matchPackageNames": ["moby/buildkit"],
-      "labels": ["dependencies"]
+      "description": "BuildKit, a new digest of its tag included. No check of a pull request builds with it: only the publishing job does, and the first release after the merge is the first build with it.",
+      "matchPackageNames": ["moby/buildkit"]
     },
     {
-      "description": "Review lane: a major update is labelled and is never in the automerge lane.",
+      "description": "A major update is labelled. It merges as the others do and is published as a patch of the mock; whether it changed what a consumer relies on is read afterwards (docs/pipeline.md, 'After the merge').",
       "matchUpdateTypes": ["major"],
-      "labels": ["dependencies"],
       "addLabels": ["major"]
     },
     {
-      "description": "Review lane: SK's client, in a group of its own, never in the automerge lane, and it does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
+      "description": "SK's client, in a group of its own, and it does not wait: a new client is the first sign that the service changed, and its pull request runs ClientAcceptanceSpec against it.",
       "matchPackageNames": ["ee.sk.mid:mid-rest-java-client"],
-      "labels": ["dependencies"],
       "groupName": "sk-client",
       "addLabels": ["sk-client"],
       "separateMinorPatch": false,

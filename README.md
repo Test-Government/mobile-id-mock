@@ -736,9 +736,9 @@ without a verdict ends like one that matched.
   builds no image and has no cluster. `devbox run e2e` and a release do
   ([What stands before a release](#what-stands-before-a-release)).
 - **Not every path of the pipeline has run.** Releases have been made, and the DEMO check has
-  run on its schedule and has found a drift. No Renovate run, no re-run of a publishing job,
-  no run of the check that broke and no refusal of the gate for a verdict that was too old
-  has happened. The list is at the end of [`docs/pipeline.md`](docs/pipeline.md).
+  run on its schedule and has found a drift. No dependency update merged by itself, no re-run
+  of a publishing job, no run of the check that broke and no refusal of the gate for a verdict
+  that was too old has happened. The list is at the end of [`docs/pipeline.md`](docs/pipeline.md).
 - **Not signed.** A published image and chart will carry no signature, no SBOM and no provenance
   attestation.
 - **One differing run of the DEMO check counts as drift**: nothing but the person who reads

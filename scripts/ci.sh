@@ -31,9 +31,12 @@ step zizmor --offline .github/workflows
 # renovate.json: every option exists and has a value it takes. It does not show what Renovate
 # will do with the repository; only its first run does.
 step renovate-config-validator --strict
-# Automerge stays off until the organisation's side exists (docs/pipeline.md, "Switching
-# automerge on"): this line goes in the pull request that switches it on.
-step jq --exit-status '[.. | objects | select(.automerge? == true)] == []' renovate.json
+# Automerge is on for every update (docs/pipeline.md, "A dependency update from pull request to
+# release"). A rule that takes an update out of it says why, in its own description.
+step jq --exit-status '.automerge == true and ([.packageRules[] | select(.automerge? == false and (has("description") | not))] == [])' renovate.json
+# The devbox CLI the workflows install: the checksum beside the version is that version's. It
+# downloads the release's archive once for a version (build/devbox-cli).
+step sh scripts/devbox-cli.sh check
 # The Helm chart: lint, render, validate, unit tests and its agreement with the mock, in a script
 # of its own because it loops over Kubernetes versions and values files.
 step sh scripts/chart.sh
