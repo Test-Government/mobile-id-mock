@@ -389,9 +389,12 @@ check. A pull request with a version and another version's checksum is red.
 
 What a reader would have done before the merge is done afterwards, by the lab's `/maintain`
 pass over this repository (`test-government-lab`, `.claude/skills/maintain/SKILL.md`). It
-lists the pull requests of Renovate's merged since the last version it has read, and for each
-reads what the update's own release notes say changed. The labels sort them: `major`,
-`sk-client`, `security`, `test-pki`. What it looks for:
+lists the merged pull requests of Renovate's that do not carry the label `read`, and for each
+reads what the update's own release notes say changed. Then it writes on the pull request what
+the reading came to, as a comment, and puts the label: which updates have been read is on
+GitHub, the same for everybody who runs a pass, and a pull request without the label is one
+nobody has read. The other labels sort them: `major`, `sk-client`, `security`, `test-pki`.
+What it looks for:
 
 - a change of behaviour that a consumer of the mock meets: then the minor or the major version
   is raised now, in a pull request of its own
