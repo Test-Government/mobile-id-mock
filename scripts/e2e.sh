@@ -311,8 +311,9 @@ step "/health and /mid-api/version"
 health
 request GET "$mid/mid-api/version"
 expect_status 200 "/mid-api/version"
-[ "$(cat "$work/body")" = "$(cat src/main/resources/demo-version.txt)" ] \
-    || fail "/mid-api/version is not src/main/resources/demo-version.txt: $(cat "$work/body")"
+# The form of DEMO's version line, with the numbers of this build (docs/adr/0015).
+grep -Eqx 'Version: [0-9]{4}\.[0-9]{1,2}\.[0-9]+\. Built: [0-9]{2}\.[0-9]{2}\.[0-9]{4} [0-9]{2}:[0-9]{2}' "$work/body" \
+    || fail "/mid-api/version has not the form of DEMO's version line: $(cat "$work/body")"
 cat "$work/body"
 printf '\n'
 

@@ -271,7 +271,7 @@ Under `/mid-api`, as on DEMO:
 | `POST /certificate` | `{result, cert, time, traceId}`: `OK` with the signing certificate, or `NOT_FOUND` without `cert` |
 | `POST /signature`, `POST /authentication` | `{sessionID}` |
 | `GET /signature/session/{id}?timeoutMs=`, `GET /authentication/session/{id}?timeoutMs=` | `{state, result, signature{algorithm, value}, cert, time, traceId}`; `result` once complete, `signature` for `OK`, `cert` for an `OK` authentication |
-| `GET /version` | the version line of the DEMO service the fixtures are from (`src/main/resources/demo-version.txt`) |
+| `GET /version` | a version line in the form of DEMO's, `Version: <year>.<week>.<n>. Built: <dd.MM.yyyy HH:mm>`, with the mock's own values ([Known differences](#known-differences)) |
 | any error | `{error, time, traceId}` with 400, 401, 404, 405, 413 or 500 |
 | `HEAD` of a path that has `GET` | the answer to `GET` without the body |
 
@@ -762,6 +762,13 @@ without a verdict ends like one that matched.
 Where no fixture holds DEMO's answer, or DEMO does not always give the same one, the answer is the
 mock's own choice. These are all of them:
 
+- **The numbers of `GET /version`** are the mock's own: the ISO week its jar was built in, as year,
+  week and day of the week, and the minute of that build in Tallinn time. DEMO's line (fixture
+  `version`) has the same form with the numbers of SK's deployment, which change whenever SK
+  deploys. The form is compared, on the mock and on DEMO, and the numbers are not
+  ([ADR 0015](docs/adr/0015-the-version-line-is-compared-by-its-form.md)).
+  `src/main/resources/demo-version.txt` keeps the line of the DEMO the fixtures were harvested
+  from; the mock does not answer with it.
 - **A path that is no route**: 404 with `{"error":"Not found",…}`. So is a path in other letter case.
 - **`/metrics`**, like `/health`, `/openapi.json` and `/docs`, is the mock's own, outside `/mid-api`:
   on the mock it is answered ([Metrics](#metrics)), and what DEMO answers there is not known.

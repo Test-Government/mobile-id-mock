@@ -34,3 +34,4 @@ Evidence is cited by name:
 | [0012](0012-accounts-added-at-run-time.md) | Accounts can be added and replaced at run time over an admin API; a reset sets the built-in ones back | proposed 2026-12-14; in part replaced by 0013 |
 | [0013](0013-accounts-from-a-file-at-start.md) | A mock can start with accounts from a file, and a reset goes back to them | proposed 2026-12-16 |
 | [0014](0014-an-added-account-names-its-ca.md) | An added account can name the CA of the PKI that issues its certificates | proposed 2026-12-16 |
+| [0015](0015-the-version-line-is-compared-by-its-form.md) | The version line is compared by its form, and the mock's numbers are those of its own build | proposed 2026-12-28 |

@@ -223,7 +223,7 @@ keys, also under `image`, `pki`, `config`, `service`, `metrics`, `serviceAccount
 helm test mid                  # a pod that asks the Service for /health and /mid-api/version
 kubectl port-forward service/mid-mobile-id-mock 8080:8080 &
 curl http://localhost:8080/health             # {"status":"ok"}
-curl http://localhost:8080/mid-api/version    # the version line of the DEMO service
+curl http://localhost:8080/mid-api/version    # a version line in the form of DEMO's, of the mock's build
 ```
 
 The `helm test` pod runs `wget` from the mock's own image, without a shell, so a cluster
