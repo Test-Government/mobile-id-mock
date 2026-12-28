@@ -35,7 +35,7 @@ that passes is published under the next version, as an image and a chart in the 
 nothing in git (`docs/releasing.md`). So a pull request is what a consumer gets, under its
 title. `docs/pipeline.md` has the whole pipeline; read it before changing a script it names.
 Releases have run, and the last section of that page says which steps have and which never
-did: a claim that an update merged by itself, a re-run that publishes nothing or any other step it lists
+did: a claim that a re-run that publishes nothing or any other step it lists
 as never done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
