@@ -35,9 +35,9 @@ once. On `main` publishing waits for both, and **a merge to `main` is a release*
 that passes is published under the next version, as an image and a chart in the registry and
 nothing in git (`docs/releasing.md`). So a pull request is what a consumer gets, under its
 title. `docs/pipeline.md` has the whole pipeline; read it before changing a script it names.
-**No release has run**, and the last section of that page says what has: a claim that the
-choice of a version, the commit in a published chart, a Renovate run or any other step it
-lists as never done works is a claim nobody has checked.
+Releases have run, and the last section of that page says which steps have and which never
+did: a claim that a Renovate run, a re-run that publishes nothing or any other step it lists
+as never done works is a claim nobody has checked.
 
 `./gradlew build` is the part that compiles and tests. It rewrites `docs/openapi.json` from the
 annotations in the code: commit what it wrote, never edit that file by hand.
