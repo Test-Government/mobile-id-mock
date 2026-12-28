@@ -544,7 +544,7 @@
     "/mid-api/version" : {
       "get" : {
         "tags" : [ "Version" ],
-        "summary" : "Version of the DEMO service the mock was last compared with",
+        "summary" : "Version line in the form of the DEMO service's, with the week and the time of the mock's build",
         "responses" : {
           "200" : {
             "description" : "OK",

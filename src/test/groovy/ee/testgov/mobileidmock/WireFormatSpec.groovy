@@ -1,5 +1,6 @@
 package ee.testgov.mobileidmock
 
+import ee.testgov.mobileidmock.demo.Comparison
 import ee.testgov.mobileidmock.demo.Persona
 import ee.testgov.mobileidmock.demo.Template
 import ee.testgov.mobileidmock.outcome.EndResult
@@ -54,7 +55,8 @@ class WireFormatSpec extends MockSpec {
         def response = http().get("${BASE}/version")
 
         then:
-        response.asByteArray() == Files.readString(Path.of("src", "main", "resources", "demo-version.txt")).strip().getBytes("UTF-8")
+        response.asString() ==~ Comparison.VERSION_LINE
+        response.asString() != Files.readString(Path.of("src", "main", "resources", "demo-version.txt")).strip()
         response.header("Content-Type") == "text/plain;charset=UTF-8"
         response.headers()*.name as Set == ["Date", "Content-Type", "Content-Length"] as Set
     }

@@ -32,6 +32,39 @@ class ComparisonSpec extends Specification {
         verdict = same ? "the fixture's" : "a difference"
     }
 
+    def "a version line is compared by its form: #answer is #verdict"() {
+        given:
+        Map headers = ["content-type": ["text/plain;charset=UTF-8"]]
+        Map fixture = [form: Fixtures.RAW, exchanges: [exchange("Version: 2026.46.1. Built: 17.11.2026 12:30", headers)]]
+
+        expect:
+        Comparison.differences(fixture, [exchange(answer, headers)], true).empty == same
+
+        where:
+        answer                                          || same
+        "Version: 2026.46.1. Built: 17.11.2026 12:30"   || true
+        "Version: 2026.50.1. Built: 10.12.2026 10:57"   || true   // another deployment of DEMO
+        "Version: 2027.1.4. Built: 07.01.2027 09:05"    || true   // a week of one digit, a build of the mock
+        "Version: 2026.50.1. Built: 10.12.2026 10:57\n" || false  // a line end
+        "Version: 2026.50. Built: 10.12.2026 10:57"     || false  // two numbers
+        "Version: 2026.50.1-rc1. Built: 10.12.2026 10:57" || false
+        "Version: 2026.50.1. Built: 2026-12-10 10:57"   || false  // another form of the day
+        "Version: 2026.50.1"                            || false
+        "version: 2026.50.1. Built: 10.12.2026 10:57"   || false
+        ""                                              || false
+        verdict = same ? "the fixture's" : "a difference"
+    }
+
+    def "only a version line is compared by form: the fixture's body decides, and other text is compared as text"() {
+        given:
+        Map headers = ["content-type": ["text/plain;charset=UTF-8"]]
+
+        expect:
+        !Comparison.differences([form: Fixtures.RAW, exchanges: [exchange("Version: 1", headers)]],
+                [exchange("Version: 2026.50.1. Built: 10.12.2026 10:57", headers)], true).empty
+        !Comparison.differences([form: Fixtures.RAW, exchanges: [exchange("Version: 1", headers)]], [exchange("Version: 2", headers)], true).empty
+    }
+
     def "a status, a signature fact and a certificate where there was none are differences"() {
         given:
         Map headers = ["content-type": ["application/json"]]

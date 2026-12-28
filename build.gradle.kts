@@ -1,3 +1,8 @@
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.IsoFields
+
 plugins {
     application
     groovy // Spock (Groovy) tests under src/test/groovy
@@ -58,6 +63,27 @@ application {
 tasks.withType<JavaCompile> {
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing"))
 }
+
+// The line GET /version answers: the form of DEMO's version line with the mock's own values
+// (docs/adr/0015). The numbers are the ISO week the jar was built in, as year.week.day of the week,
+// and the time is the minute of the build in Tallinn. SOURCE_DATE_EPOCH, where a builder sets it,
+// is that time. Written once per build directory: a clean build, an image build included, has
+// its own.
+val mockVersion = tasks.register("mockVersion") {
+    val directory = layout.buildDirectory.dir("generated/mock-version")
+    outputs.dir(directory)
+    doLast {
+        val built = (System.getenv("SOURCE_DATE_EPOCH")?.toLongOrNull()?.let(Instant::ofEpochSecond)
+            ?: Instant.now()).atZone(ZoneId.of("Europe/Tallinn"))
+        directory.get().file("mock-version.txt").asFile.writeText(
+            "Version: %d.%d.%d. Built: %s\n".format(
+                built.get(IsoFields.WEEK_BASED_YEAR),
+                built.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
+                built.dayOfWeek.value,
+                built.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))))
+    }
+}
+sourceSets.main { resources.srcDir(mockVersion) }
 
 tasks.test {
     useJUnitPlatform()

@@ -22,7 +22,7 @@ class DemoFixtureSpec extends MockSpec {
     @TempDir
     Path directory
 
-    def "every case has a fixture and every fixture a case, of the DEMO version the mock reports"() {
+    def "every case has a fixture and every fixture a case, of the DEMO version on record"() {
         expect:
         Files.list(Fixtures.DIRECTORY).withCloseable { it.collect { it.fileName.toString() - ".json" }.sort() } == DemoCase.all()*.name.sort()
         Fixtures.read("version").exchanges[0].response.body.strip() ==

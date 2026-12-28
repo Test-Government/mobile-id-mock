@@ -6,9 +6,22 @@ package ee.testgov.mobileidmock.demo
  * facts of the signature; the profile of the certificate.
  *
  * <p>A body is compared as text, that is byte for byte, after both sides were reduced to the same
- * placeholders.
+ * placeholders. The one exception is a version line ({@link #VERSION_LINE}): its numbers are those
+ * of a deployment, DEMO's change whenever SK deploys and the mock has its own, so two version lines
+ * are the same answer whatever their numbers, and a body that has not that form is compared as text.
  */
 class Comparison {
+
+    /**
+     * The form of DEMO's version line (fixture {@code version}): a year, a week and a count, and the
+     * day and the minute it was built.
+     */
+    static final java.util.regex.Pattern VERSION_LINE = ~/Version: \d{4}\.\d{1,2}\.\d+\. Built: \d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/
+
+    /** What a body is compared as: a version line as its form, everything else as itself. */
+    static Object shaped(Object body) {
+        body instanceof CharSequence && body ==~ VERSION_LINE ? "{versionLine}" : body
+    }
 
     /**
      * The response headers that are compared, by lower-case name: each has to be there with the same
@@ -39,7 +52,7 @@ class Comparison {
             if (then.status != now.status) {
                 report("status", then.status, now.status)
             }
-            if (then.body != now.body) {
+            if (shaped(then.body) != shaped(now.body)) {
                 report("body, as text", then.body, now.body)
             }
             COMPARED_HEADERS.each { name ->

@@ -17,15 +17,15 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The API version, as plain text. The mock answers with the version line of the DEMO service its
- * fixtures were last harvested from ({@code demo-version.txt}, written by the harvest): it says which
- * state of the real service the mock was compared with.
+ * The API version, as plain text. The mock answers in the form of DEMO's version line with values of
+ * its own: the week and the minute it was built in ({@code mock-version.txt}, written by the build).
+ * DEMO's numbers change with every deployment of SK's, so the form is what is compared.
  */
 public final class VersionRoutes {
 
     /** As DEMO sends it (fixture {@code version}). */
     private static final String CONTENT_TYPE = "text/plain;charset=UTF-8";
-    private static final String VERSION = read("/demo-version.txt");
+    private static final String VERSION = read("/mock-version.txt");
 
     private VersionRoutes() {
     }
@@ -36,7 +36,7 @@ public final class VersionRoutes {
         routes.head(MockConfig.BASE_PATH + "/version", VersionRoutes::version);
     }
 
-    @OpenApi(summary = "Version of the DEMO service the mock was last compared with", tags = "Version",
+    @OpenApi(summary = "Version line in the form of the DEMO service's, with the week and the time of the mock's build", tags = "Version",
             path = "/mid-api/version", methods = HttpMethod.GET,
             responses = @OpenApiResponse(status = "200", content = @OpenApiContent(from = String.class, mimeType = "text/plain")))
     private static void version(Context ctx) {
