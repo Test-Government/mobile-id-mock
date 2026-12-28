@@ -39,10 +39,20 @@ dependencies {
     implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.2.4")
     annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.4")
 
-    // Test framework: Spock (Groovy 5) + rest-assured, running on the JUnit Platform.
-    testImplementation("org.apache.groovy:groovy:5.0.7")
-    testImplementation("org.spockframework:spock-core:2.4-groovy-5.0")
-    testImplementation("io.rest-assured:rest-assured:6.0.1")
+    // Test framework: Spock (Groovy 6) + rest-assured, running on the JUnit Platform.
+    testImplementation("org.apache.groovy:groovy:6.0.2")
+    // groovy.json (JsonSlurper, JsonOutput), which the tests use themselves. rest-assured brought it until its 7.
+    testImplementation("org.apache.groovy:groovy-json:6.0.2")
+    testImplementation("org.spockframework:spock-core:2.5-groovy-6.0")
+    testImplementation("io.rest-assured:rest-assured:7.0.1")
+    // Apache's HTTP client, as rest-assured used until its 7. Its default since is the JDK's, which hands
+    // every header name over in lower case: WireFormatSpec holds the mock to the names as they are on the wire.
+    testImplementation("io.rest-assured:http-client-apache5:7.0.1")
+    // The path engines behind jsonPath() and body("a.b", ...): since rest-assured 7 they are modules to ask for.
+    // GPath is the syntax the tests are written in. No test reads XML, and Groovy still needs the XML one:
+    // it looks at every method of a response, and one of them returns an XmlPath.
+    testImplementation("io.rest-assured:json-path-gpath:7.0.1")
+    testImplementation("io.rest-assured:xml-path-gpath:7.0.1")
     // rest-assured pulls commons-codec 1.11 (flagged WS-2019-0379); force a patched version (test scope only).
     testImplementation("commons-codec:commons-codec:1.17.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
