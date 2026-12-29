@@ -54,10 +54,10 @@ dependencies {
     testImplementation("io.rest-assured:json-path-gpath:7.0.1")
     testImplementation("io.rest-assured:xml-path-gpath:7.0.1")
     // rest-assured pulls commons-codec 1.11 (flagged WS-2019-0379); force a patched version (test scope only).
-    testImplementation("commons-codec:commons-codec:1.17.1")
+    testImplementation("commons-codec:commons-codec:1.23.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     // Test certificates are made, and certificate profiles read, with BouncyCastle; the mock itself signs with the JDK's providers.
-    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.84")
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.87")
 
     // SK's official Mobile-ID client — acceptance harness verifying the mock against real RP code.
     // See README, "Compared with DEMO". It brings bcprov-jdk15on, which collides with the mock's jdk18on edition.
