@@ -28,11 +28,11 @@ dependencies {
     // The whole Jackson family through its BOM: the javalin-openapi plugin asks for Jackson 2.21.0, and the
     // higher version declared here wins for every Jackson module, so they stay on one patch and that
     // patch is one the image scan (scripts/image-scan.sh) has no finding with a fix for.
-    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.8"))
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.21.10"))
     implementation("com.fasterxml.jackson.core:jackson-databind")
-    implementation("org.slf4j:slf4j-simple:2.0.16")
+    implementation("org.slf4j:slf4j-simple:2.0.20")
     // GET /metrics: Micrometer's meters in the Prometheus text format (metrics/MockMetrics).
-    implementation("io.micrometer:micrometer-registry-prometheus:1.18.0")
+    implementation("io.micrometer:micrometer-registry-prometheus:1.18.1")
 
     // OpenAPI: spec generated at compile time from @OpenApi annotations, served + Swagger UI.
     implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.2.4")
