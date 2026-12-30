@@ -24,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.javalin:javalin:7.2.4")
+    implementation("io.javalin:javalin:7.3.0")
     // The whole Jackson family through its BOM: the javalin-openapi plugin asks for Jackson 2.21.0, and the
     // higher version declared here wins for every Jackson module, so they stay on one patch and that
     // patch is one the image scan (scripts/image-scan.sh) has no finding with a fix for.
@@ -35,9 +35,9 @@ dependencies {
     implementation("io.micrometer:micrometer-registry-prometheus:1.18.1")
 
     // OpenAPI: spec generated at compile time from @OpenApi annotations, served + Swagger UI.
-    implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.2.4")
-    implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.2.4")
-    annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.2.4")
+    implementation("io.javalin.community.openapi:javalin-openapi-plugin:7.3.0")
+    implementation("io.javalin.community.openapi:javalin-swagger-plugin:7.3.0")
+    annotationProcessor("io.javalin.community.openapi:openapi-annotation-processor:7.3.0")
 
     // Test framework: Spock (Groovy 6) + rest-assured, running on the JUnit Platform.
     testImplementation("org.apache.groovy:groovy:6.0.2")
